@@ -1,0 +1,6 @@
+[
+  { "name": "RobotArm", "role": "arm", "model": "gpt-4o" },
+  { "name": "LineA",    "role": "belt", "model": "gpt-4o" },
+  { "name": "Node1",    "role": "node", "model": "gpt-4o" },
+  { "name": "Assembler","role": "assembler", "model": "gpt-4o" }
+]

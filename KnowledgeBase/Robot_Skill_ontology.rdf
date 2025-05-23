@@ -1,0 +1,1650 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#"
+     xml:base="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl"
+     xmlns:owl="http://www.w3.org/2002/07/owl#"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:xml="http://www.w3.org/XML/1998/namespace"
+     xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#">
+    <owl:Ontology rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl">
+        <owl:imports rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl"/>
+        <owl:imports rdf:resource="http://www.w3id.org/hsu-aut/DINEN61360"/>
+    </owl:Ontology>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Object Properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#accessibleThrough -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#accessibleThrough">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#behaviorConformsTo -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#behaviorConformsTo">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StateMachine"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#communicateTo -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#communicateTo">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPServer"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPClient"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#consistsOf -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#consistsOf">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ServiceRequester"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#consistsOfSkill -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#consistsOfSkill">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#defines -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#defines">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:domain rdf:resource="http://www.w3id.org/hsu-aut/DINEN61360#Data_Element"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Property"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillParameter"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#equivalentClass -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#equivalentClass">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPClient"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#exposes -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#exposes">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillParameter"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasImpactOn -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasImpactOn">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#PhysicalEnvironment"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasInput -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasInput">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasMachine -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasMachine">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Plant"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Machine"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasOutput -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasOutput">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasPostcondition -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasPostcondition">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Postcondition"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasPrecondition -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasPrecondition">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Precondition"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasProcductQuality -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasProcductQuality">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasProcessQuality -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasProcessQuality">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasQuale -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasQuale">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quale"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasQualeUnit -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasQualeUnit">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quale"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Unit"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasResourceQuality -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasResourceQuality">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobot -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobot">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Plant"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobotPart -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobotPart">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasSkillParameter -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasSkillParameter">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillParameter"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasState -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasState">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StateMachine"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#State"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasTolerance -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasTolerance">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Tolerance"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasToleranceUnit -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasToleranceUnit">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Tolerance"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Unit"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasTransition -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasTransition">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StateMachine"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isInvolkedBy -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isInvolkedBy">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#State"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPServer"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isRealizedBy -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isRealizedBy">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isRestrictedBy -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isRestrictedBy">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CapabilityConstraint"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isSpecifiedBy -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#isSpecifiedBy">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Property"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#locatesIn -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#locatesIn">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Plant"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Site"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#precedes -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#precedes">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#productConsistOf -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#productConsistOf">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#provides -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#provides">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#references -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#references">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CapabilityConstraint"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Property"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#requires -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#requires">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ServiceRequester"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#triggers -->
+
+    <owl:ObjectProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#triggers">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition"/>
+        <rdfs:range rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TransitionCommand"/>
+    </owl:ObjectProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Data properties
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DurationTime -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DurationTime">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StartTime -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StartTime">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#baseCoordinateX -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#baseCoordinateX">
+        <rdfs:subPropertyOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#baseCoordinateY -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#baseCoordinateY">
+        <rdfs:subPropertyOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateX -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateX">
+        <rdfs:subPropertyOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateY -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateY">
+        <rdfs:subPropertyOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateZ -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gripperCoordinateZ">
+        <rdfs:subPropertyOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasColor -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasColor">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasCoordinate">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasHeight -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasHeight">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasLabel -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasLabel">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasLength -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasLength">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasMaterial -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasMaterial">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobotName -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobotName">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasWatt -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasWatt">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasWidth -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasWidth">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#maxGripperWidth -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#maxGripperWidth">
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotActuatingPart"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#needTime -->
+
+    <owl:DatatypeProperty rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#needTime">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+        <rdfs:domain rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    </owl:DatatypeProperty>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Classes
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CabinetComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CabinetComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CapabilityConstraint -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CapabilityConstraint">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CurrentState -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CurrentState">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#PhysicalEnvironment"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DataElement -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DataElement">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DrawerComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DrawerComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GoalState -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GoalState">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#PhysicalEnvironment"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#LampComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#LampComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Machine -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Machine">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+        <owl:disjointWith rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#PhysicalEnvironment -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#PhysicalEnvironment">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Plant -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Plant">
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasMachine"/>
+                <owl:someValuesFrom rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Machine"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#hasRobot"/>
+                <owl:someValuesFrom rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot"/>
+            </owl:Restriction>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Postcondition -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Postcondition">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Precondition -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Precondition">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Process">
+        <owl:equivalentClass>
+            <owl:Class>
+                <owl:unionOf rdf:parseType="Collection">
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#requires"/>
+                        <owl:someValuesFrom rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Capability"/>
+                    </owl:Restriction>
+                    <owl:Restriction>
+                        <owl:onProperty rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#requires"/>
+                        <owl:someValuesFrom rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+                    </owl:Restriction>
+                </owl:unionOf>
+            </owl:Class>
+        </owl:equivalentClass>
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ServiceRequester"/>
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Property -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Property">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quale -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quale">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quality">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Robot">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Resource"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotActuatingPart -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotActuatingPart">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotCommunicatingPart -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotCommunicatingPart">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotProcessingPart -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotProcessingPart">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotSensingPart -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotSensingPart">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotPart"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RoundTableComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RoundTableComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ServiceRequester -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ServiceRequester">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Site -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Site">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Skill">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillParameter -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillParameter">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#defines"/>
+                <owl:allValuesFrom rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#State -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#State">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+        <owl:disjointWith rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StateMachine -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StateMachine">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPClient -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPClient">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPServer -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPServer">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPSkillInterface -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TCPIPSkillInterface">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SkillInterface"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Task">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Tolerance -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Tolerance">
+        <rdfs:subClassOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Quale"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Transition">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TransitionCommand -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#TransitionCommand">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Unit -->
+
+    <owl:Class rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Unit">
+        <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    </owl:Class>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // Individuals
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_body"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_door"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_top"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_body -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_body">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CabinetComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_door -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_door">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CabinetComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>1 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_top -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#cabinet_top">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#CabinetComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_back"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_seat"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_back -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_back">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_leg2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_nut2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_seat -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_seat">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#ChairComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#chair_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>30 minutes</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg3 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg3">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg4 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg4">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>2 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_top -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_top">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DeskComponent"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg3"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_leg4"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#desk_top"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_bottom"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_box"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_top"/>
+        <hasLabel>product</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_bottom -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_bottom">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DrawerComponent"/>
+        <hasLabel>drawer_bottom</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_box -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_box">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DrawerComponent"/>
+        <hasLabel>drawer_box</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">150.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">150.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>3 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_top -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#drawer_top">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#DrawerComponent"/>
+        <hasLabel>drawer_top</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_base"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_hood"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_base -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_base">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_bolt2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_gear2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_hood -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_hood">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#GearboxComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#gearbox_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasMaterial>aluminum</hasMaterial>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <needTime>10 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_base"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_bulb"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_hood"/>
+        <hasLabel>product</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_base -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_base">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#LampComponent"/>
+        <hasLabel>lamp_base</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_bulb -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_bulb">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#LampComponent"/>
+        <hasLabel>lamp_buble</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_hood -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_hood">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#LampComponent"/>
+        <hasLabel>lamp_hood</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#lamp"/>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasMaterial>glass</hasMaterial>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWatt rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">10</hasWatt>
+        <hasWatt rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">20</hasWatt>
+        <hasWatt rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">30</hasWatt>
+        <hasWatt rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">40</hasWatt>
+        <hasWatt rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">50</hasWatt>
+        <needTime>2 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_base"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_leg"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_top"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_base -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_base">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RoundTableComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_leg -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_leg">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RoundTableComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>4 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_top -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#round_table_top">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RoundTableComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg3"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg4"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_top"/>
+        <hasLabel>product</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent"/>
+        <hasLabel>square_table_leg</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent"/>
+        <hasLabel>square_table_leg</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg3 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg3">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent"/>
+        <hasLabel>square_table_leg</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg4 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_leg4">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent"/>
+        <hasLabel>square_table_leg</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">150.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">150.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>5 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_top -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table_top">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#SquareTableComponent"/>
+        <hasLabel>square_table_top</hasLabel>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Product"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg1"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg2"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg3"/>
+        <productConsistOf rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_seat"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg1 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg1">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg2 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg2">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg3 -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_leg3">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_seat -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_seat">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#StoolComponent"/>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_specification -->
+
+    <owl:NamedIndividual rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#stool_specification">
+        <rdf:type rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#Specification"/>
+        <defines rdf:resource="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#square_table"/>
+        <hasColor>black</hasColor>
+        <hasColor>brown</hasColor>
+        <hasColor>red</hasColor>
+        <hasColor>white</hasColor>
+        <hasColor>yellow</hasColor>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">100.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasHeight>
+        <hasHeight rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">75.0</hasHeight>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasLength>
+        <hasLength rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasLength>
+        <hasMaterial>iron</hasMaterial>
+        <hasMaterial>plastic</hasMaterial>
+        <hasMaterial>wood</hasMaterial>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">30.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">40.0</hasWidth>
+        <hasWidth rdf:datatype="http://www.w3.org/2001/XMLSchema#decimal">50.0</hasWidth>
+        <needTime>1.5 hours</needTime>
+    </owl:NamedIndividual>
+    
+
+
+    <!-- 
+    ///////////////////////////////////////////////////////////////////////////////////////
+    //
+    // General axioms
+    //
+    ///////////////////////////////////////////////////////////////////////////////////////
+     -->
+
+    <rdf:Description>
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AllDisjointClasses"/>
+        <owl:members rdf:parseType="Collection">
+            <rdf:Description rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotActuatingPart"/>
+            <rdf:Description rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotCommunicatingPart"/>
+            <rdf:Description rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotProcessingPart"/>
+            <rdf:Description rdf:about="http://semanticweb.org/tum/student/Haori_Zhang/Semesterarbeit/Robot_Skill.owl#RobotSensingPart"/>
+        </owl:members>
+    </rdf:Description>
+</rdf:RDF>
+
+
+
+<!-- Generated by the OWL API (version 4.5.29.2024-05-13T12:11:03Z) https://github.com/owlcs/owlapi -->
+

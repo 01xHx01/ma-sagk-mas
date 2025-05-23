@@ -1,0 +1,16 @@
+{
+  "meta_strategy": {
+    "type": "",
+    "parameters": { "k": 1 }
+  },
+  "strategy": {
+    "robot_A": {
+      "decision_rule": "",
+      "priority": ""
+    },
+    "robot_B": {
+      "decision_rule": "",
+      "priority": ""
+    }
+  }
+}

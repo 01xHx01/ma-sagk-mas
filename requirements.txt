@@ -1,0 +1,15 @@
+openai>=1.13       # LLM 调用，可换模型供应商
+python-dotenv>=1.0
+pydantic>=2.7
+ruff
+mypy
+neo4j>=5.19
+pyautogen>=0.2.14
+langchain-community>=0.2.3
+faiss-cpu>=1.8.0
+sentence-transformers>=2.7.0
+pytest
+pytest-asyncio
+vcrpy
+autogen-agentchat
+autogen-ext[openai]
