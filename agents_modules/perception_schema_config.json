@@ -1,0 +1,86 @@
+schema_config = {
+    "user_input": {
+        "intent": {
+            "type": "str",
+            "desc": "The intent that the user wants to complete, such as set_priority / clarify_request"
+        },
+        "target": {
+            "type": "str",
+            "desc": "Target agent, resource or task"
+        },
+        "constraints": {
+            "type": "list[str]",
+            "desc": "A list of constraints or preferences"
+        }
+    },
+    "self_state": {
+        "role": {
+            "type": "str",
+            "desc": "Agent's current role name, such as observer"
+        },
+        "task_status": {
+            "type": "str",
+            "desc": "Task execution progress, such as pending, in_progress, completed"
+        },
+        "current_action": {
+            "type": "str",
+            "desc": "The action currently being performed by the agent"
+        }
+    },
+    "env_change": {
+        "event": {
+            "type": "str",
+            "desc": "Environmental events that occur, such as 'conveyor_started'"
+        },
+        "location": {
+            "type": "str",
+            "desc": "Location of the event"
+        },
+        "entities": {
+            "type": "list[str]",
+            "desc": "The object, device or agent involved"
+        }
+    },
+    "agent_msg": {
+        "speaker": {
+            "type": "str",
+            "desc": "The agent that sends the message"
+        },
+        "intent": {
+            "type": "str",
+            "desc": "The purpose of the message, such as coordination, notification, request"
+        },
+        "content": {
+            "type": "str",
+            "desc": "The language content sent by the agent"
+        }
+    },
+    "ext_knowledge": {
+        "summary": {
+            "type": "str",
+            "desc": "Extracted factual knowledge"
+        },
+        "source": {
+            "type": "str",
+            "desc": "Knowledge source identifier, such as encyclopedia entry, RAG search URL"
+        },
+        "relevance": {
+            "type": "float",
+            "desc": "The relevance score of this knowledge to the current task, 0-1"
+        }
+    },
+    "feedback": {
+        "target_action": {
+            "type": "str",
+            "desc": "The behavior or action being evaluated"
+        },
+        "feedback_type": {
+            "type": "str",
+            "desc": "Feedback type, such as positive / negative / neutral"
+        },
+        "message": {
+            "type": "str",
+            "desc": "Evaluation content in natural language"
+        }
+    }
+}
