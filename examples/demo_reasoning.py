@@ -8,7 +8,6 @@ from agents_modules.cognition_utils.reasoning import (
     DSPyMultiChainCompareReasoner,
 )
 from agents_modules.cognition_base import CognitionModule
-import pandas as pd
 import dspy
 import os
 import pandas as pd
@@ -25,7 +24,7 @@ dspy.settings.configure(
     default_model=dspy.LM(model="gpt-4o", api_key=api_key)
 )
 
-# Define a dummy CognitionModule to test reasoners
+# Define a fake CognitionModule to test reasoners
 class DummyCognition(CognitionModule):
     def __init__(self):
         super().__init__(llm=ChatOpenAI(model_name="gpt-4o"))
@@ -36,11 +35,10 @@ test_input = "What are the benefits of reinforcement learning?"
 
 # Reasoner test suite
 reasoners = {
-    # "DSPy-CoT": DSPyCoTReasoner(),
+    "DSPy-CoT": DSPyCoTReasoner(),
     # "DSPy-ReAct": DSPyReActReasoner(),
     # "DSPy-Verify": DSPyVerifyReasoner(),
     # "DSPy-BestOfN": DSPyBestOfNReasoner(),
-    "DSPy-CoTHint": DSPyCoTHintReasoner(),
     # "DSPy-MultiChain": DSPyMultiChainCompareReasoner(),
 }
 
