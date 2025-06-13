@@ -1,0 +1,10 @@
+{
+  "default": {
+    "cot": 1.0,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.0,
+    "multi_chain_compare": 1.0
+  }
+}

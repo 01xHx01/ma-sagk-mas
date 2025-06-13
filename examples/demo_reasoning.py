@@ -1,13 +1,9 @@
 from dotenv import load_dotenv
 from langchain.chat_models import ChatOpenAI
-from agents_modules.cognition_utils.reasoning import (
+from agents_modules.cognition.reasoning import (
     DSPyCoTReasoner,
-    DSPyReActReasoner,
-    DSPyVerifyReasoner,
-    DSPyBestOfNReasoner,
-    DSPyMultiChainCompareReasoner,
 )
-from agents_modules.cognition_base import CognitionModule
+from agents_modules.cognition.cognition_base import CognitionModule
 import dspy
 import os
 import pandas as pd

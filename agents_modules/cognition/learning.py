@@ -24,9 +24,9 @@ NEO4J_USER = os.getenv("NEO4J_USER")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 
 # ---- Internal Dependencies ----
-from agents_modules.memory_base import MemoryModule
-from agents_modules.cognition_utils.reflection_pool import (ReflectionPool,
-                                                            SemanticRetriever)
+from agents_modules.memory.memory_base import MemoryModule
+from agents_modules.cognition.reflection_pool import (ReflectionPool,
+                                                      SemanticRetriever)
 
 # ===================================================================
 # MultiTierLearning

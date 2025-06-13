@@ -3,7 +3,7 @@ import random
 from dotenv import load_dotenv
 from pprint import pprint
 
-from agents_modules.cognition_utils.meta_strategy_controller import StrategyMetaControllerV2
+from agents_modules.cognition.meta_strategy_controller import StrategyMetaControllerV2
 
 # ========= Load .env and get OpenAI Key =========
 load_dotenv()

@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, create_model
 from instructor import from_openai, patch
 from openai import OpenAI
 from langgraph.graph import END, START, StateGraph
-from langchain.chat_models import ChatOpenAI
+from langchain_community.chat_models import ChatOpenAI
 from langfuse.callback import CallbackHandler
 from langfuse.decorators import observe
 from dotenv import load_dotenv
@@ -15,9 +15,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY")
-LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY")
-LANGFUSE_HOST = os.getenv("LANGFUSE_HOST")
 
 # Langfuse setup
 LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY")
@@ -60,7 +57,7 @@ class PerceptionModule:
             raw_config = json.load(f)
 
         schemas = {}
-        for name, fields in raw_config.items():
+        for name, fields in raw_config["schema_config"].items():
             annotations = {k: (eval(v["type"]), Field(..., description=v["desc"]))
                            for k, v in fields.items()}
             model = create_model(name, **annotations)
@@ -147,3 +144,14 @@ class PerceptionModule:
         else:
             state = raw_input
         return self.graph.invoke(state)
+# ===================================================================
+# ...
+# ===================================================================
+
+# ========== ... ==========
+
+    # ------------------------------------------------------------------ #
+    #                       ...                       
+    # ------------------------------------------------------------------ #
+    
+    # ---- ... ----  

@@ -1,0 +1,50 @@
+{
+  "default": {
+    "cot": 1.5246165174417685,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.479461563293527
+  },
+  "math_problem-solving": {
+    "cot": 1.5246165174417685,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.7085806162899146,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.479461563293527
+  },
+  "search_task": {
+    "cot": 1.5246165174417685,
+    "tot": 1.3351484315522728,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.479461563293527
+  },
+  "fixing_bug": {
+    "cot": 1.5246165174417685,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.7008369718894596,
+    "multi_chain_compare": 2.479461563293527
+  },
+  "ai_breakthroughs": {
+    "cot": 1.5246165174417685,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.5357212804288447
+  },
+  "extract_structured_data": {
+    "cot": 1.5246165174417685,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.585076041120316
+  }
+}

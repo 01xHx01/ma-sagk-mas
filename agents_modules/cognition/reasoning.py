@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Dict, Any, List, Optional
-import json, random
+import random
 import os
 from dotenv import load_dotenv
 
@@ -22,7 +22,7 @@ except ImportError:
     _DSPY_AVAILABLE = False
 
 # ---- Internal Dependencies ----
-from agents_modules.cognition_base import ReasoningStrategy, CognitionModule
+from agents_modules.cognition.cognition_base import ReasoningStrategy, CognitionModule
 
 
 # ========== Load environment + set LM ==========

@@ -1,13 +1,13 @@
-from cognition_base import CognitionModule
+from agents_modules.cognition.cognition_base import CognitionModule
 from memory import MemoryModule
 from world_model import WorldModel
 from action_system import ActionSystem
-from cognition_utils.reflection_pool import SemanticRetriever, ReflectionPool
-from cognition_utils.learning import MultiTierLearning
-from cognition_utils.reasoning import ReActReflexReasoner, ToTReasoner
-from cognition_utils.planning import GraphPlanner
-from cognition_utils.lifecycle import ReflectiveLifecycle
-from cognition_utils.meta_strategy_controller import MetaStrategyController
+from .reflection_pool import SemanticRetriever, ReflectionPool
+from .learning import MultiTierLearning
+from .reasoning import ReActReflexReasoner, ToTReasoner
+from .planning import GraphPlanner
+from .lifecycle import ReflectiveLifecycle
+from .meta_strategy_controller import MetaStrategyController
 
 # LLM
 from langchain.chat_models import ChatOpenAI

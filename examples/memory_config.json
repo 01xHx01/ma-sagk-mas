@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "default": {},
+    "aggressive": {
+      "forget_threshold": 0.3
+    },
+    "conservative": {
+      "forget_threshold": 2.5
+    }
+  },
+  "active": "conservative"
+}

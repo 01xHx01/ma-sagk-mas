@@ -1,3 +1,5 @@
 /.env
 .spyproject/
 __pycache__/
+.venv/
+.idea/
