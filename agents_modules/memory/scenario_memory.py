@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, cast, LiteralString
 
 from neo4j import GraphDatabase, Query
 from neo4j_graphrag.embeddings import OpenAIEmbeddings
@@ -101,18 +101,19 @@ class ScenarioMemory:
 
         new_uuid = str(uuid.uuid4())
 
-        cypher = Query("""
+        cypher_str = f"""
             MERGE (c:Context {{name: $ctx}})
             CREATE (o:Observation {{
                 uuid: $uuid,
                 text: $obs,
                 ts: $ts,
                 context: $ctx,
-                $embedding_property: null  // placeholder for vector
+                `{embedding_property}`: null
             }})
             MERGE (c)-[:RELATED]->(o)
-            RETURN elementId(o) AS oid           // internal string ID
-        """)
+            RETURN elementId(o) AS oid
+        """
+        cypher = Query(cast(LiteralString, cypher_str))
 
         with self.driver.session() as s:
             record = s.run(
