@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, cast, LiteralString
 
 from neo4j import GraphDatabase, Query
@@ -121,7 +121,7 @@ class ScenarioMemory:
                 ctx=context,
                 uuid=new_uuid,
                 obs=observation,
-                ts=datetime.utcnow().isoformat(),
+                ts=datetime.now(timezone.utc).isoformat(),
             ).single()
             internal_id = record["oid"]
 

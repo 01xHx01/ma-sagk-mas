@@ -14,7 +14,6 @@ Three-layer memory module (perception-SM / short-term-STM / long-term-LTM)
 """
 from __future__ import annotations
 import os
-from openai import OpenAI
 import json
 import time
 from collections import deque
@@ -31,6 +30,8 @@ try: # preferred import since LangChain v0.3
 except ImportError:  # fallback for older LangChain installs
     from langchain_community.chat_models import ChatOpenAI  # type: ignore
 
+from openai import OpenAI
+
 # ---- Internal Dependencies ----
 from .config import ConfigManager
 from .memory_item import MemoryItem
@@ -39,14 +40,19 @@ from .scenario_memory import ScenarioMemory
 from .procedural_memory import ProceduralMemory
 from .constants import TYPE_PROCEDURE, TYPE_REFLECTION, TYPE_SCENARIO, TYPE_SEMANTICS
 
-# ===================================================================
-# Memory Module
-# ===================================================================
+
+# ========== Pydantic model for structured LLM output ==========
 class _MemoryTypeOutput(BaseModel):
     category: str = Field(
         description="memory type: semantics / scenario / procedure",
         pattern="^(semantics|scenario|procedure)$"
     )
+
+
+
+# ===================================================================
+# Memory Module
+# ===================================================================
 
 class MemoryModule:
     """
