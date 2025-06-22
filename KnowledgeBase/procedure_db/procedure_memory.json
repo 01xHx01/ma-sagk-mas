@@ -1,0 +1,26 @@
+[
+  {
+    "tool": "translate",
+    "args": {
+      "source_lang": "en",
+      "target_lang": "fr",
+      "text": "Hello world"
+    },
+    "result": "Bonjour le monde",
+    "ts": 1750610142.5738337
+  },
+  {
+    "tool": "summarize",
+    "args": {
+      "text": "This is a long document about AI."
+    },
+    "result": "Summary: AI overview.",
+    "ts": 1750610142.5738337
+  },
+  {
+    "tool": "",
+    "args": {},
+    "result": "",
+    "ts": 1750618884.0406117
+  }
+]

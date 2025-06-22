@@ -1,44 +1,63 @@
-import os
-from agents_modules.memory.working_memory import WorkingMemory  # 假设你保存为 working_memory.py
-from agents_modules.memory.constants import DEFAULT_CFG
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+from agents_modules.memory.working_memory import WorkingMemory
+from agents_modules.memory.short_term_memory import ShortTermMemory
 
-# 创建实例（自动连接 Redis + 加载 FAISS 向量库）
-wm = WorkingMemory(cfg=DEFAULT_CFG)
+# ===================================================================
+#                             INITIALIZATION
+# ===================================================================
 
-# 清空历史，确保干净环境
-wm.clear_history()
+# ========== Initializing STM ==========
+stm = ShortTermMemory(
+    prefix="wm_stm_demo",
+    use_vectors=True,
+    ttl_seconds=600,
+    reflection_queue="mas:shared_reflection"
+)
 
-# === 添加对话信息 ===
-wm.add_message("user", "我想了解光合作用的基本过程。")
-wm.add_message("ai", "光合作用是植物利用阳光将二氧化碳和水转化为葡萄糖的过程。")
+# ========== Initializing WM ==========
+wm = WorkingMemory(
+    agent_id="agent001",
+    session_id="test_session_123",
+    stm=stm,
+)
 
-# === 添加 scratchpad 临时推理 ===
-wm.append_scratchpad("中间产物可能是ATP？")
-wm.append_scratchpad("还需验证氧气释放在哪一阶段。")
+# ===================================================================
+#                             MAIN
+# ===================================================================
 
-# === 添加非对话型（外部感知）文本 ===
-wm.add_sensory("教科书内容：光合作用包括光反应和暗反应两个阶段。")
+# ========== Step 1: Add user message ==========
+wm.add(role="human", content="Hello, how is the weather today?")
 
-# === 查询相似记忆（向量检索） ===
-print("🔍 查询：光反应")
-for r in wm.query("光反应", k=2):
-    print(r)
+# ========== Step 2: Add AI reply ==========
+wm.add(role="ai", content="Today is a sunny day with a temperature around 25 degrees.")
 
-# === 打印当前聊天历史（短时 WM） ===
-print("\n💬 聊天历史：")
-print(wm.get_history())
+# ========== tep 3: Add Scratchpad ==========
+wm.append_scratchpad("The weather API query was successful.")
 
-# === 打印当前 scratchpad 内容 ===
-print("\n🧠 Scratchpad 内容：")
-print(wm.get_scratchpad())
+# ========== Step 4: Get Scratchpad ==========
+scratchpad_list = wm.get_scratchpad()
+print("Scratchpad Content:", scratchpad_list)
 
-# === 清理低频向量（访问次数 < 1.2）===
-removed = wm.cleanup()
-print(f"\n🧹 清理了 {removed} 条低访问向量记忆")
+# ========== Step 5: Get history window ==========
+history_str = wm.get_history()
+print("Window History:", history_str)
 
-# === 保存和恢复短时 WM ===
-wm.dump_wm("session1")
-wm.clear_history()  # 模拟进程崩溃
-wm.load_wm("session1")
-print("\n♻️ 恢复后的短时记忆：")
-print(wm.get_scratchpad())
+# ========== Step 6: Save context ==========
+wm.save_context(
+    inputs={"input": "How is the weather today?"},
+    outputs={"output": "Today is a sunny day with a temperature around 25 degrees."}
+)
+
+# ========== Step 7: Dump ==========
+wm.dump_to_file()
+
+# ========== Step 8: Clear history ==========
+wm.clear()
+
+# ========== Step 9: Restore ==========
+wm.restore_from_file()
+restored_history = wm.get_history()
+print("History after recovery:", restored_history)
+

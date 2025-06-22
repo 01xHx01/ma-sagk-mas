@@ -1,141 +1,94 @@
-"""
-| Layer | Comment
-Style | Purpose |
-| ----- | ----------------------------------------------------------------------- | ----------------------------------- |
-| L1 |
-
-# ===================================================================
-#                             IMPORTS
-# ===================================================================
-
-| L2 |
-# ========== Standard Library ==========                                          
-| L3 |
-# ------------------------------------------------------------------ #
-#                       _validate
-# ------------------------------------------------------------------ #
-# ---------- Initialize status ----------
-| L4 | `  # ~~~~~~ ... ~~~~~~`
-| L5 | `  # >>>>>> ... <<<<<<`
-"""
-
 # -*- coding: utf-8 -*-
 """
-@File: $NAME.py
+@File: demo_scenario_memory.py
 @Author: 10045
 @Date: 2025/6/22
 @Description: Brief description of this module's purpose.
 """
 
-
 # ===================================================================
 #                             IMPORTS
 # ===================================================================
 
-# ========== Standard Library ==========
-
-# ========== Third-Party Packages ==========
-
 # ========== Internal Application Modules ==========
+from agents_modules.memory.memory_item import EventRecord
+from agents_modules.memory.scenario_memory import ScenarioMemory
 
 # ===================================================================
-#                             ENVRIONMENT & INITIALIZATION
+#                             MAIN
 # ===================================================================
+# Step 1️⃣ Initialize ScenarioMemory
+memory = ScenarioMemory()
 
-# ===================================================================
-#                             UTILS
-# ===================================================================
+# Step 2️⃣ Register space (demo_space)
+memory.register_space("demo_space")
 
-# ===================================================================
-#                             CLASS: ClassName
-# ===================================================================
+# Step 3️⃣ Add a single observation
+event = EventRecord(
+    task_id="task_001",
+    agent_id="agent_alpha",
+    type="observation",
+    content="The sky is blue and the temperature is warm.",
+    context="weather_demo",
+)
+uuid_1 = memory.add(event, semantic_type="demo_space")
+print(f"Single observation UUID: {uuid_1}")
 
-class ClassName:
+# Step 4️⃣ Ingest trace (multiple EventRecords)
+trace = [
+    EventRecord(
+        task_id="task_002",
+        agent_id="agent_alpha",
+        type="observation",
+        content="It started raining in the afternoon.",
+        context="weather_demo",
+    ),
+    EventRecord(
+        task_id="task_002",
+        agent_id="agent_alpha",
+        type="observation",
+        content="The temperature dropped by 5 degrees.",
+        context="weather_demo",
+    ),
+]
+uuids_trace = memory.ingest_trace(trace, semantic_type="demo_space")
+print(f"Trace ingestion UUIDs: {uuids_trace}")
+
+# Step 5️⃣ Ingest context (chunked text)
+task_output = (
+    [EventRecord(task_id="task_003", agent_id="agent_beta", type="summary", content="", context="weather_demo")],
     """
-    Description: A concise explanation of what this class does.
-    """
+    This morning the weather was sunny and clear. 
+    By noon, clouds started to gather. 
+    Around 2pm, there was a light drizzle which became heavier in the late afternoon.
+    In the evening, the rain subsided and the clouds dispersed.
+    """,
+)
+uuids_context = memory.ingest_context(task_output, context_label="weather_demo", semantic_type="demo_space")
+print(f"Context ingestion UUIDs: {uuids_context}")
 
-    # ------------------------------------------------------------------ #
-    #                       Constructor
-    # ------------------------------------------------------------------ #
-    def __init__(self, param1):
-        """
-        Initialize the object.
-        """
-        self.param1 = param1
+# Step 6️⃣ Query
+result = memory.query(
+    query="What was the weather in the afternoon?",
+    context="weather_demo",
+    semantic_type="demo_space",
+    k=5
+)
+print(f"Query result: {result}")
 
-        # ---------- Initialize status ----------
-        self._status = "idle"
+# Step 7️⃣ Query with a KG path
+result_kg = memory.query_with_kg_path(
+    query="Describe the weather change during the day.",
+    context="weather_demo",
+    semantic_type="demo_space",
+    k=5,
+    path_hops=2
+)
+print(f"Query with KG path result: {result_kg}")
 
-    # ------------------------------------------------------------------ #
-    #                       Public API Methods
-    # ------------------------------------------------------------------ #
-    def run(self, input_data):
-        """
-        Main entry point for external calls.
-        """
-        # ~~~~~~ Validate input ~~~~~~
-        self._validate(input_data)
+# Step 8️⃣ List spaces
+spaces = memory.list_spaces()
+print(f"Registered spaces: {spaces}")
 
-        # ~~~~~~ Core processing ~~~~~~
-        result = self._process(input_data)
-
-        # ~~~~~~ Output result ~~~~~~
-        self._output(result)
-
-    # ------------------------------------------------------------------ #
-    #                       Internal Methods
-    # ------------------------------------------------------------------ #
-
-    # ---------- _validate ----------
-    def _validate(self, input_data):
-        """
-        Validate incoming data.
-        """
-        # ~~~~~~ Check for empty ~~~~~~
-        if not input_data:
-            raise ValueError("input_data cannot be empty")
-
-        # ~~~~~~ Check type ~~~~~~
-        if not isinstance(input_data, list):
-            raise TypeError("input_data must be of type list")
-
-    # ---------- _process ----------
-    def _process(self, input_data):
-        """
-        Process input data.
-        """
-        # ~~~~~~ Clean input ~~~~~~
-        cleaned = [str(i).strip() for i in input_data]
-
-        # ~~~~~~ Transform data ~~~~~~
-        transformed = [i.upper() for i in cleaned]
-
-        return transformed
-
-    # ---------- _output ----------
-    def _output(self, result):
-        """
-        Output or save processed result.
-        """
-        # ~~~~~~ Print to console ~~~~~~
-        print("Result:", result)
-
-        # ~~~~~~ Write to file ~~~~~~
-        file_path = "output.txt"
-
-        # >>>>>> Writing to file begins <<<<<<
-        with open(file_path, "w", encoding="utf-8") as f:
-            for line in result:
-                f.write(line + "\n")
-        # >>>>>> Writing to file ends <<<<<<
-
-    # ------------------------------------------------------------------ #
-    #                       Utility Methods / Static Helpers
-    # ------------------------------------------------------------------ #
-    @staticmethod
-    def _helper(text):
-        """
-        Utility method: cleans up text.
-        """
-        return text.strip()
+# Step 9️⃣ Close memory
+memory.close()

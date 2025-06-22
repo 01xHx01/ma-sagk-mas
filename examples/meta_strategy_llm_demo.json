@@ -17,7 +17,7 @@
   },
   "search_task": {
     "cot": 1.5246165174417685,
-    "tot": 1.3351484315522728,
+    "tot": 1.7141813062310474,
     "verify": 1.0,
     "react": 1.0,
     "best_of_n": 1.410313806509465,
@@ -32,7 +32,7 @@
     "multi_chain_compare": 2.479461563293527
   },
   "ai_breakthroughs": {
-    "cot": 1.5246165174417685,
+    "cot": 1.496052232776416,
     "tot": 1.0,
     "verify": 1.0,
     "react": 1.0,
@@ -44,7 +44,23 @@
     "tot": 1.0,
     "verify": 1.0,
     "react": 1.0,
-    "best_of_n": 1.410313806509465,
+    "best_of_n": 1.5766795854775126,
     "multi_chain_compare": 2.585076041120316
+  },
+  "math_problem": {
+    "cot": 2.336614774989563,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.479461563293527
+  },
+  "fixing_exception": {
+    "cot": 1.5890717063354665,
+    "tot": 1.0,
+    "verify": 1.0,
+    "react": 1.0,
+    "best_of_n": 1.410313806509465,
+    "multi_chain_compare": 2.479461563293527
   }
 }

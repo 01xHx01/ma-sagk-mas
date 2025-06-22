@@ -1,6 +1,6 @@
 import time
 from agents_modules.memory.memory_base import MemoryModule
-from agents_modules.memory.config import ConfigManager
+from agents_modules.memory.gate_config_manager import ConfigManager
 
 cfg_mgr = ConfigManager()
 mem = MemoryModule(cfg_mgr)

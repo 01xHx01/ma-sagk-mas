@@ -1,187 +1,358 @@
-import json, time, math
-from typing import Dict, List, Any, Callable
+"""
+@File: short_term_memory.py
+@Author: 10045
+@Date: 2025/6/17
+@Description: Brief description of this module's purpose.
+"""
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
 
+# ========== Standard Library ==========
+from __future__ import annotations
+import json, time, os
+from typing import Dict, List, Any, Callable, Tuple
+
+# ========== Third-Party Packages ==========
+import logging
 import redis
-import numpy as np
 import faiss
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_community.vectorstores import FAISS
+from langchain_community.docstore.in_memory import InMemoryDocstore
 from sentence_transformers import SentenceTransformer
 
+# ========== Internal Application Modules ==========
+from .constants import (SHORT_TERM_MEMORY_DEFAULT_CFG,
+                        MEMORY_GATE_DEFAULT_CFG,
+                        REDIS_URL,
+                        LOG_DIR,
+                        )
+from .memory_item import MemoryItem
+from .memory_item import EventRecord
+
+# ===================================================================
+#                             ENVIRONMENT & INITIALIZATION
+# ===================================================================
+os.makedirs(LOG_DIR, exist_ok=True)
+
+logging.basicConfig(
+    filename=os.path.join(LOG_DIR, "short_term_memory.log"),
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+
+logger = logging.getLogger(__name__)
+
+# ===================================================================
+#                             CLASS: ShortTermMemory
+# ===================================================================
+
 class ShortTermMemory:
+    # ------------------------------------------------------------------ #
+    #                       Constructor
+    # ------------------------------------------------------------------ #
     def __init__(
         self,
-        redis_url: str = "redis://localhost:6379/0",
         *,
         prefix: str = "stm",
-        embed_model: str = "all-MiniLM-L6-v2",
-        max_items: int = 50,
-        lambda_: tuple[float, float, float] = (0.5, 0.3, 0.2),
-        mu_: tuple[float, float, float] = (0.5, 0.3, 0.2),
-        forget_threshold: float = 1.2,
+        use_vectors: bool = False,
+        ttl_seconds: int = SHORT_TERM_MEMORY_DEFAULT_CFG["stm_ttl"],
+        reflection_queue: str = "mas:shared_reflection",
+        cfg: dict = MEMORY_GATE_DEFAULT_CFG,
     ):
-        self.r = redis.from_url(redis_url, decode_responses=True)
-        self.prefix = prefix
+        """
+        Initialize ShortTermMemory instance
+        """
+        # ~~~~~~ Redis connection ~~~~~~
+        self.redis_url = REDIS_URL
+        self.r = redis.from_url(self.redis_url, decode_responses=True)
+
+        # ~~~~~~ Parameter initialization ~~~~~~
+        self.prefix, self.ttl = prefix, ttl_seconds
         self.id_counter_key = f"{prefix}:ctr"
-        self.max_items = max_items
+        self.use_vectors = use_vectors
 
-        self.model = SentenceTransformer(embed_model)
-        dim = self.model.get_sentence_embedding_dimension()
-        self.index = faiss.IndexIDMap(faiss.IndexFlatIP(dim))
+        # ~~~~~~ Memory item parameters ~~~~~~
+        self.cfg = cfg
+        self.max_items = SHORT_TERM_MEMORY_DEFAULT_CFG["max_stm"]
+        self.lambdas = (self.cfg["lambda"][0],
+                        self.cfg["lambda"][1],
+                        self.cfg["lambda"][2])
+        self.mus = (self.cfg["mu"][0],
+                    self.cfg["mu"][1],
+                    self.cfg["mu"][2])
+        self.forget_thr = self.cfg["forget_threshold"]
 
-        self.lambda1, self.lambda2, self.lambda3 = lambda_
-        self.mu1, self.mu2, self.mu3 = mu_
-        self.forget_thr = forget_threshold
+        # ~~~~~~ Embedding model & vector index ~~~~~~
+        if use_vectors:
+            self.embed_model = SHORT_TERM_MEMORY_DEFAULT_CFG["vector_model"]
+            self.sent_model = SentenceTransformer(self.embed_model)
+            self.embedding_model = HuggingFaceEmbeddings(model_name=self.embed_model)
+            self.index = self._init_index()
+            logger.info(f"Vector index initialized with model: {self.embed_model}")
+        else:
+            self.index = None
+            logger.info("Vector index not used.")
 
-        self._load()
+        # ~~~~~~ MAS Reflection Queue ~~~~~~
+        self.reflection_queue = reflection_queue
+        logger.info(
+            f"ShortTermMemory initialized with prefix={self.prefix}, ttl={self.ttl}, use_vectors={self.use_vectors}")
 
-    def _embed(self, text: str) -> np.ndarray:
-        return self.model.encode([text], normalize_embeddings=True)
+    # ------------------------------------------------------------------ #
+    #                       Internal Methods
+    # ------------------------------------------------------------------ #
+    def _init_index(self) -> FAISS:
+        """Initialize FAISS vector index"""
+        dim = self.sent_model.get_sentence_embedding_dimension()
+        logger.info(f"Initializing FAISS index with dimension: {dim}")
+        return FAISS(
+            embedding_function=self.embedding_model,
+            index=faiss.IndexFlatIP(dim),
+            docstore=InMemoryDocstore({}),
+            index_to_docstore_id={},
+        )
 
-    def _redis_key(self, idx: int) -> str:
+    def _key(self, idx: int) -> str:
+        """Generate Redis storage key"""
         return f"{self.prefix}:{idx}"
 
     def _next_id(self) -> int:
+        """Increment and return the new memory ID"""
         return int(self.r.incr(self.id_counter_key))
 
-    def _forget_score(self, age: float, access: int, redundancy: float = 0.0) -> float:
-        return (self.lambda1 * math.log1p(age) +
-                self.lambda2 / (access + 1) +
-                self.lambda3 * redundancy)
+    # ---------- EventRecord ↔ MemoryItem ----------
+    def _event_to_item(self, ev: EventRecord) -> MemoryItem:
+        """Convert EventRecord into MemoryItem"""
+        meta = dict(ev.meta or {})
+        meta.update({
+            "task_id": ev.task_id,
+            "agent_id": ev.agent_id,
+            "context": ev.context,
+            "tool": ev.tool,
+            "args": ev.args,
+            "result": ev.result,
+        })
+        return MemoryItem(
+            mtype   = ev.type,
+            content = ev.content,
+            meta    = meta,
+            layer   = "stm",
+            lambdas = self.lambdas,
+            mus     = self.mus,
+            ts_acq  = ev.ts,
+            access  = 0,
+        )
 
-    def _retain_score(self, relevance: float = 1.0, scarcity: float = 1.0, transfer: float = 1.0) -> float:
-        return (self.mu1 * relevance +
-                self.mu2 * scarcity +
-                self.mu3 * transfer)
+    def _mk_item(self, doc: Dict[str, Any]) -> MemoryItem:
+        """Create a MemoryItem object based on the storage document"""
+        return MemoryItem(
+            mtype="episodic",
+            content=doc["text"],
+            meta=doc["meta"],
+            layer="stm",
+            lambdas=self.lambdas,
+            mus=self.mus,
+            ts_acq=doc["ts"],
+            access=doc["access"],
+        )
 
-    # ========== API ==========
-    def add(self, text: str, meta: Dict[str, Any] | None = None) -> int:
+    # def _to_reflection_pool(self, event: EventRecord):
+    #     """Push eligible memory items to the reflection pool"""
+    #     self.r.lpush(self.reflection_queue, event.model_dump_json())
+
+    def _push_reflection(self, itm: MemoryItem) -> None:
+        """Push eligible memory items to the reflection pool"""
+        self.r.lpush(self.reflection_queue,
+                     json.dumps(self._item_to_event(itm).model_dump(),
+                                ensure_ascii=False))
+        logger.info(f"Pushed item to reflection pool: task_id={itm.meta.get('task_id')}")
+
+    def _delete(self, redis_key: str):
+        """Delete the specified Redis key"""
+        self.r.delete(redis_key)
+        logger.info(f"Deleted key: {redis_key}")
+
+    def _scan_valid_keys(self):
+        """Traverse valid keys in STM (skip counter keys)"""
+        for k in list(self.r.scan_iter(f"{self.prefix}:*")):
+            if k == self.id_counter_key:
+                continue
+            yield k
+
+    # ------------------------------------------------------------------ #
+    #                       Public API Methods
+    # ------------------------------------------------------------------ #
+
+    # ---------- IO ----------
+    def add(self,
+            event: EventRecord,
+            ) -> int:
+        """Add new memory item to STM"""
+        idx = self._next_id()
+        itm = self._event_to_item(event)
+        self.r.set(self._key(idx),
+                   json.dumps(itm.to_json(), ensure_ascii=False),
+                   ex=self.ttl)
+
+        if self.use_vectors and self.index is not None:
+            self.index.add_texts([itm.content], metadatas=[itm.meta])
+        logger.info(f"Added new memory item: id={idx}, task_id={event.task_id}, type={event.type}")
+        return idx
+
+    def query(self,
+              query: str,
+              k: int = 3
+              ) -> List[Dict[str, Any]]:
         """
-        写入 STM，自动嵌入并保存元数据。
+        Perform a similarity query in the STM vector index
         """
-        vid = self._next_id()
-        self.index.add_with_ids(self._embed(text), np.array([vid], dtype=np.int64))
-
-        ts = time.time()
-        payload = {
-            "text": text,
-            "meta": meta or {},
-            "access": 0,
-            "forget_score": 0.0,
-            "retain_score": 0.0,
-            "ts": ts,
-        }
-        self.r.set(self._redis_key(vid), json.dumps(payload, ensure_ascii=False))
-
-        # 限制数量
-        self._trim_if_needed()
-        return vid
-
-    def query(self, query: str, k: int = 3) -> List[Dict[str, Any]]:
-        if self.index.ntotal == 0:
+        if not (self.use_vectors and self.index):
             return []
-        D, I = self.index.search(self._embed(query), k)
-        results = []
-        for score, idx in zip(D[0], I[0]):
-            if idx == -1:
-                continue
-            raw = self.r.get(self._redis_key(idx))
-            if not raw:
-                continue
-            doc = json.loads(raw)
-            results.append({
-                "id": idx,
-                "text": doc["text"],
-                "meta": doc["meta"],
-                "access": doc["access"],
-                "score": float(score)
-            })
-        return results
+        docs = self.index.similarity_search(query, k=k)
+        logger.info(f"Performed vector query: query='{query}', top_k={k}")
+        return [{"text": d.page_content,
+                 "meta": d.metadata,
+                 "score": 1.0} for d in docs]
 
-    def update_score(self, idx: int, relevance: float = 1.0):
-        key = self._redis_key(idx)
+    def flush(self):
+        """Save temporary vector index to disk"""
+        if self.use_vectors and self.index is not None:
+            path =  f"{SHORT_TERM_MEMORY_DEFAULT_CFG['stm_db']}"
+            self.index.save_local(path)
+            logger.info(f"Flushed index to: {path}")
+
+        pass
+
+    def save_index(self):
+        """Save vector index to the specified path"""
+        path = f"{SHORT_TERM_MEMORY_DEFAULT_CFG['stm_db']}"
+        if self.use_vectors:
+            self.index.save_local(path)
+            logger.info(f"Saved index to: {path}")
+
+    def load_index(self):
+        """Load vector index from the specified path"""
+        path = f"{SHORT_TERM_MEMORY_DEFAULT_CFG['stm_db']}"
+        if self.use_vectors:
+            self.index = FAISS.load_local(
+                path,
+                embeddings=self.embedding_model,
+                allow_dangerous_deserialization=True
+            )
+            logger.info(f"Loaded index from: {path}")
+
+    # ---------- Updater ----------
+    def update_access(self, idx: int) -> None:
+        """
+        Update the access count of the memory item with the specified ID
+        and recalculate the forget/keep score
+        """
+        key = self._key(idx)
         raw = self.r.get(key)
         if not raw:
+            logger.warning(f"update_access: key not found: {key}")
             return
         doc = json.loads(raw)
-        doc["access"] += 1
-        age = time.time() - doc["ts"]
-        doc["forget_score"] = self._forget_score(age, doc["access"])
-        doc["retain_score"] = self._retain_score(relevance)
-        self.r.set(key, json.dumps(doc, ensure_ascii=False))
+        itm = MemoryItem.from_json(doc, self.lambdas, self.mus)
+        itm.access += 1
+        doc["access"] = itm.access
+        doc["forget_score"] = itm.forget_score()
+        doc["retain_score"] = itm.retain_score()
+        self.r.set(self._key(idx), json.dumps(doc, ensure_ascii=False), ex=self.ttl)
+        logger.info(f"Updated access for id={idx}: access={itm.access}")
+
+    def gate_to_reflection_pool(self,
+                                cond: Callable[[MemoryItem], bool]
+                                )  -> List[EventRecord]:
+        """
+        Filter memory items in STM according to conditions
+        and migrate them to the reflection pool
+        """
+        pushed: List[EventRecord] = []
+        for key in self._scan_valid_keys():
+            raw = self.r.get(key)
+            if not raw: continue
+            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
+            if cond(itm):
+                self._push_reflection(itm)
+                pushed.append(self._item_to_event(itm))
+                self.r.delete(key)
+        logger.info(f"Migrated {len(pushed)} items to reflection pool.")
+        return pushed
+
+    def finalize_task(self,
+                      task_id: str
+                      ) -> Tuple[List[EventRecord], str]:
+        """
+        Collect and return the traces of the specified task_id,
+        sorted by time, for use by LLM
+        """
+        # ~~~~~~ Extracting trajectories of the same task ~~~~~~
+        traj: List[EventRecord] = []
+        for key in self._scan_valid_keys():
+            raw = self.r.get(key)
+            if raw is None:
+                continue
+            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
+            if itm.meta.get("task_id") == task_id:
+                traj.append(self._item_to_event(itm))
+                self.r.delete(key)
+
+        # ~~~~~~ Sort by timestamp ~~~~~~
+        traj.sort(key=lambda e: e.ts)
+
+        # ~~~~~~ Convert trace to LLM-friendly prompt ~~~~~~
+        formatted_traj = self._format_traj_as_prompt(traj)
+        logger.info(f"Finalized task {task_id}: {len(traj)} items.")
+        return traj, formatted_traj
 
     def forget(self):
         """
-        淘汰高 forget_score 条目（Redis+FAISS）
+        Clear memory items with forgotten score above a threshold
         """
-        delete_ids = []
-        cursor = 0
-        pattern = f"{self.prefix}:*"
-        while True:
-            cursor, keys = self.r.scan(cursor=cursor, match=pattern, count=500)
-            for k in keys:
-                doc = json.loads(self.r.get(k))
-                if doc["forget_score"] >= self.forget_thr:
-                    idx = int(k.split(":")[1])
-                    delete_ids.append(idx)
-                    self.r.delete(k)
-            if cursor == 0:
-                break
-        if delete_ids:
-            self.index.remove_ids(np.array(delete_ids, dtype=np.int64))
-
-    def gate_to_ltm(self, condition_fn: Callable[[Dict[str, Any]], bool]) -> List[Dict[str, Any]]:
-        """
-        将符合条件的条目迁移出 STM（如 retain_score > 阈值）
-        返回被迁移的完整条目列表
-        """
-        migrated = []
-        cursor = 0
-        pattern = f"{self.prefix}:*"
-        while True:
-            cursor, keys = self.r.scan(cursor=cursor, match=pattern, count=500)
-            for k in keys:
-                doc = json.loads(self.r.get(k))
-                if condition_fn(doc):
-                    idx = int(k.split(":")[1])
-                    migrated.append(doc)
-                    self.r.delete(k)
-                    self.index.remove_ids(np.array([idx], dtype=np.int64))
-            if cursor == 0:
-                break
-        return migrated
-
-    # ========== internal ==========
-    def _load(self):
-        pattern = f"{self.prefix}:*"
-        cursor = 0
-        vecs, ids = [], []
-        while True:
-            cursor, keys = self.r.scan(cursor=cursor, match=pattern, count=1000)
-            for k in keys:
-                idx = int(k.split(":")[1])
-                doc = json.loads(self.r.get(k))
-                vecs.append(self._embed(doc["text"]))
-                ids.append(idx)
-            if cursor == 0:
-                break
-        if ids:
-            self.index.add_with_ids(np.vstack(vecs), np.array(ids, dtype=np.int64))
-
-    def _trim_if_needed(self):
-        """
-        限制 Redis 中的数量不超过 max_items。
-        """
-        keys = self.r.keys(f"{self.prefix}:*")
-        if len(keys) > self.max_items:
-            scores = []
-            for k in keys:
-                doc = json.loads(self.r.get(k))
-                scores.append((doc.get("forget_score", 0.0), k))
-            scores.sort(reverse=True)  # forget_score 高的排前面
-            for _, k in scores[:len(keys)-self.max_items]:
-                idx = int(k.split(":")[1])
+        forgotten = 0
+        for k in self._scan_valid_keys():
+            raw = self.r.get(k)
+            if raw is None:
+                continue
+            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
+            if itm.forget_score() >= self.forget_thr:
                 self.r.delete(k)
-                self.index.remove_ids(np.array([idx], dtype=np.int64))
+                forgotten += 1
+        logger.info(f"Forgotten {forgotten} items (threshold={self.forget_thr}).")
 
-    def flush(self):
-        # Redis auto-persistence; optional FAISS write support
-        pass
+    # ------------------------------------------------------------------ #
+    #                       Utility Methods / Static Helpers
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _format_traj_as_prompt(traj_items: List[EventRecord]) -> str:
+        """Convert trace List[Dict] to LLM-friendly prompt"""
+        if not traj_items:
+            return "No trajectory found."
+
+        prompt_lines = ["# Task Trajectory\n"]
+        for i, item in enumerate(traj_items, start=1):
+            ts_readable = time.strftime("%Y-%m-%d %H:%M:%S",
+                                        time.localtime(item.ts))
+            prompt_lines.append(f"## Step {i} - {ts_readable}\n{item.content}\n")
+
+        return "\n".join(prompt_lines)
+
+    @staticmethod
+    def _item_to_event(itm: MemoryItem) -> EventRecord:
+        m = itm.meta or {}
+        return EventRecord(
+            task_id=m.get("task_id", "task_default"),
+            agent_id=m.get("agent_id", "agent_default"),
+            type=itm.mtype,
+            content=itm.content,
+            context=m.get("context"),
+            tool=m.get("tool"),
+            args=m.get("args"),
+            result=m.get("result"),
+            ts=itm.ts_acq,
+            meta={k: v for k, v in m.items()
+                  if k not in ("task_id", "agent_id", "context", "tool", "args", "result")},
+        )

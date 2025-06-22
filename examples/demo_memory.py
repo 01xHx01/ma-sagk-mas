@@ -1,193 +1,141 @@
-"""
-Demo: ReAct + Reflexion + MemoryModule
---------------------------------------
-1. Initialize MemoryModule (including vector/graph/procedural memory)
-2. Pre-write a "user's past statement" to memory
-3. Define MemorySearchTool -> Use SemanticMemory to search
-4. Use create_react_agent to build ReAct agent
-5. Ask questions, the agent needs to call the tool to search the memory before answering
-6. Let LLM reflexion the agent's [thoughts/actions/answers] and write them into memory
-7. Display memory statistics and search results
-"""
-import os, json, time
-from typing import List, Dict, Any
-from dotenv import load_dotenv
-load_dotenv()
-
-# ---- Internal Dependencies ----
-from agents_modules.memory.memory_base import ConfigManager, MemoryModule
-
 # ===================================================================
-# Setup
+#                             IMPORTS
 # ===================================================================
-cfg_mgr = ConfigManager()                 # Default profile
-memory = MemoryModule(cfg_mgr)
 
-# Pre-write a piece of "user past information"
-# into long-term memory (semantic + scenario)
-memory.write_event({
-    "type": "interaction",
-    "payload": {
-        "speaker": "user",
-        "utterance": "LangChain's ConversationSummaryMemory will automatically "
-                     "summarize the conversation history using LLM.",
-    },
-    "ts": time.time()
-})
-
-# ========== LangChain Tool ==========
-from langchain.tools import Tool
-def semantic_search_tool(query: str) -> str:
-    """Call MemoryModule's SemanticMemory to retrieve and return the text string"""
-    hits: List[str] = memory.retrieve_semantic(query, k=3)
-    return "\n".join(hits) if hits else "NO_HITS"
-
-MemorySearchTool = Tool(
-    name="MemorySearch",
-    func=semantic_search_tool,
-    description="Retrieve relevant information from the agent's long-term semantic "
-                "memory. The input should be a natural language query."
-)
-
-# ========== ReAct Agent ==========
+# ========== Third-Party Packages ==========
 from langchain_openai import ChatOpenAI
-from langchain.agents.react.agent import create_react_agent
-from langchain.agents import AgentExecutor
-from langchain_core.prompts import PromptTemplate
+from langgraph.graph import END, StateGraph
 
-tools = [MemorySearchTool]
-
-template = """
-Answer the following questions as best you can. 
-You have access to the following tools:
-
-{tools}
-
-Use the following format:
-
-Question: {input}
-Thought: you should always think about what to do
-Action: the action to take, must be one of [{tool_names}]
-Action Input: the input to the action
-Observation: the result of the action
-... (this Thought/Action/Observation can repeat N times)
-Thought: I now know the final answer
-Final Answer: the final answer
-
-Begin!
-
-Question: {input}
-{agent_scratchpad}
-"""
-prompt = PromptTemplate.from_template(template)
-
-api_key = os.getenv("OPENAI_API_KEY")
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.0)
-
-react_agent = create_react_agent(
-    llm=llm,
-    tools=[MemorySearchTool],
-    prompt=prompt,
-    stop_sequence=True
-)
-agent_executor = AgentExecutor.from_agent_and_tools(
-    agent=react_agent,
-    tools=[MemorySearchTool],
-    verbose=True,               # Print ReAct ideas & tool call details
-    return_intermediate_steps=True
-)
+# ========== Internal Application Modules ==========
+from agents_modules.memory.memory_base import MemoryModule
+from agents_modules.memory.gate_config_manager import GateConfigManager
+from agents_modules.memory.memory_item import EventRecord
 
 # ===================================================================
-# Run
+#                             Initialization
 # ===================================================================
 
-# ========== First Conversation (ReAct) ==========
-USER_Q = "Summarize the LangChain memory summary method I mentioned earlier."
+# ---------- 1. Initialize MemoryBase ----------
+cfg_mgr = GateConfigManager()
+mem = MemoryModule(agent_id="robot-A", use_vectors=True)
 
-first_answer: Dict[str, Any] = agent_executor.invoke({"input": USER_Q})
+# ---------- Agent LLM ----------
+llm_agent = ChatOpenAI(model="gpt-4o", temperature=0.3)
 
-print("\n=== Agent's first answer ===")
-print(first_answer["output"])
+# ---------- 2. Define LangGraph node ----------
+def industrial_agent_node(state):
+    task_id = state.get("task_id", "industry-task-001")
+    round_id = state.get("round", 0)
 
-# Recording to STM / LTM
-def serialize_intermediate_steps(steps):
-    serialized = []
-    for action_obj, observation in steps:
-        serialized.append({
-            "tool": getattr(action_obj, "tool", None),
-            "tool_input": getattr(action_obj, "tool_input", None),
-            "log": getattr(action_obj, "log", ""),
-            "observation": observation,
-        })
-    return serialized
+    # ---------- Retrieve memory ----------
+    context_mem = mem.retrieve_scenario("production scheduling", context="robotics", top_k=2)
+    semantic_mem = mem.retrieve_semantic("scheduling conflict", top_k=2)
 
-memory.write_event({
-    "type": "agent_answer",
-    "payload": {
-        "question": USER_Q,
-        "answer": first_answer["output"],
-        "scratchpad": serialize_intermediate_steps(first_answer["intermediate_steps"]),  # ReAct 轨迹
-    },
-    "ts": time.time()
-})
+    # ---------- Prompt ----------
+    prompt = (
+        f"### Industrial game round {round_id}\n"
+        f"Scenario memory:\n{context_mem}\n"
+        f"Semantic memory:\n{semantic_mem}\n"
+        "Current production scenario: Robot A and Conveyor B have a scheduling conflict.\n"
+        "Decide Robot A's action strategy: wait / force execution / request coordination?\n"
+        "Return only the action strategy and reasoning."
+    )
 
-# ========== Reflexion ==========
-def serialize_steps_for_reflection(steps):
-    """Convert intermediate_steps to structured serializable content"""
-    serialized = []
-    for action_obj, observation in steps:
-        serialized.append({
-            "tool": getattr(action_obj, "tool", None),
-            "input": str(getattr(action_obj, "tool_input", "")),
-            "log": getattr(action_obj, "log", ""),
-            "observation": observation,
-        })
-    return serialized
+    # ---------- Call LLM ----------
+    response = llm_agent.invoke(prompt)
+    action = response.content.strip()
 
-serialized_steps = serialize_steps_for_reflection(first_answer["intermediate_steps"])
-reflection_prompt = f"""
-You are a self-reflective AI.
-Here is the complete trajectory of the task you just solved 
-(thinking -> tool call -> observation -> final answer):
+    # ---------- Write to memory ----------
+    event = EventRecord(
+        task_id=task_id,
+        agent_id="robot-A",
+        type="agent_action",
+        content=action,
+        context="robotics",
+    )
+    mem.write_event(event.model_dump())
 
-{json.dumps(serialized_steps, ensure_ascii=False, indent=2)}
+    print(f"\n[Agent Decision - Round {round_id}]: {action}")
+    return {"round": round_id + 1, "task_id": task_id}
 
-Please:
-1. Briefly evaluate the advantages and disadvantages of this solution
-2. Give suggestions for improvement (no less than one sentence)
+# ===================================================================
+#                             LangGraph
+# ===================================================================
 
-Output JSON：
-{{"critique": "...", "suggestion": "..."}}
-"""
+graph = StateGraph(state_schema=dict)
+graph.add_node("industrial_agent", industrial_agent_node)
+graph.set_entry_point("industrial_agent")
 
-reflection_json = llm.invoke(reflection_prompt).content.strip()
-try:
-    reflection = json.loads(reflection_json)
-except Exception:
-    reflection = {"critique": "LLM parsing failed", "suggestion": ""}
+def continue_loop(state):
+    if state["round"] >= 5:
+        return END
+    else:
+        return "industrial_agent"
 
-print("\n=== Reflexion Result ===")
-print(reflection)
+graph.add_conditional_edges("industrial_agent", continue_loop)
+app = graph.compile()
 
-# Write reflections into memory
-memory.write_event({
-    "type": "reflection",
-    "payload": {
-        "level": "meta",
-        "task_type": "qa_memory",
-        **reflection
-    },
-    "ts": time.time()
-})
+# ===================================================================
+#                             Run agent loop
+# ===================================================================
 
-# ========== Second conversation (improved) ==========
-print("\n=== Agent's second answer (using reflective memory) ===")
-second_answer = agent_executor.invoke({"input": USER_Q})
-print(second_answer["output"])
+initial_state = {"round": 0, "task_id": "industry-task-001"}
 
-# ========== Internal status check ==========
-print("\n=== Memory Status ===")
-print(memory.get_state())
-memory.save()
-print("\n=== Latest semantic memory retrieval (query='LangChain summary') ===")
-print(memory.retrieve_semantic("LangChain Summary"))
+print("=== Industrial automation game scenario, Agent Loop started ===")
+for state in app.stream(initial_state):
+    print(f"\n>>> state: {state}")
+
+# ===================================================================
+#                             Additional Memory Ops
+# ===================================================================
+
+# ---------- 5. Add dialogue to WM ----------
+wm = mem.start_task("industry-task-001")
+wm.add("human", "Please speed up Conveyor B.")
+wm.add("agent", "Understood, increasing Conveyor B speed.")
+
+# ---------- 6. Write sensory ----------
+mem.write_sensory("Conveyor speed increased by 10%", context="robotics")
+
+# ---------- 7. Drain reflections ----------
+reflections = mem.drain_reflections()
+print("\n=== Reflections ===")
+for r in reflections:
+    print("-", r.content)
+
+# ---------- 8. Finalize task (STM → LTM) ----------
+print("\n=== Archiving STM → LTM ===")
+traj, summary = mem.complete_task("industry-task-001")
+print(f"Summary:\n{summary}")
+
+# ---------- 9. Retrieve semantic memory ----------
+print("\n=== Semantic Memory Retrieval ===")
+sem_res = mem.retrieve_semantic("scheduling strategy")
+for r in sem_res:
+    print("-", r)
+
+# ---------- 10. Retrieve scenario memory ----------
+print("\n=== Scenario Memory Retrieval ===")
+scn_res = mem.retrieve_scenario("robot", context="robotics")
+for r in scn_res:
+    print("-", r)
+
+# ---------- 11. Retrieve procedural memory ----------
+print("\n=== Procedural Memory Retrieval ===")
+proc_res = mem.retrieve_procedure("tool")
+for r in proc_res:
+    print("-", r)
+
+# ===================================================================
+#                             Hyperparameter tuning
+# ===================================================================
+
+mem.tune_hyper_params(lambda_vals=(0.8, 0.9, 0.95), forget_thr=0.85)
+
+# ===================================================================
+#                             Save and close
+# ===================================================================
+
+mem.save()
+mem.close()
+print("\nMemory saved and closed.")
