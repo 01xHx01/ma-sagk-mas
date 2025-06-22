@@ -1,20 +1,32 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
 import json
 import os
 from typing import Any, Dict, Optional
 
+# ========== Internal Application Modules ==========
 from .constants import DEFAULT_CFG
 
-class ConfigManager:
+# ===================================================================
+#                             CLASS: GateConfigManager
+# ===================================================================
+class GateConfigManager:
     """
     Lightweight profile manager for memory hyper‑parameters.
     """
+    # ------------------------------------------------------------------ #
+    #                       Constructor
+    # ------------------------------------------------------------------ #
     def __init__(self, fpath: str = "memory_config.json"):
         self.fpath = fpath
         self._data: Dict[str, Any] = {"profiles": {}, "active": None}
         self._load()
 
     # ------------------------------------------------------------------ #
-    #                       IO
+    #                       Internal Methods
     # ------------------------------------------------------------------ #
     def _load(self):
         if os.path.isfile(self.fpath):
@@ -23,6 +35,11 @@ class ConfigManager:
         self._data.setdefault("profiles", {"default": {}})
         self._data.setdefault("active", "default")
 
+    # ------------------------------------------------------------------ #
+    #                       Public API Methods
+    # ------------------------------------------------------------------ #
+
+    # ---------- IO ----------
     def get_active(self) -> Dict[str, Any]:
         profile = self._data["profiles"].get(self._data["active"], {})
         cfg = DEFAULT_CFG.copy()
@@ -39,9 +56,7 @@ class ConfigManager:
         with open(self.fpath, "w", encoding="utf-8") as f:
             json.dump(self._data, f, indent=2)
 
-    # ------------------------------------------------------------------ #
-    #                       Add or update profile / param
-    # ------------------------------------------------------------------ #
+    # ---------- Add or update profile / param ----------
     def add_profile(self,
                     name: str,
                     cfg: Dict[str, Any]
@@ -59,9 +74,7 @@ class ConfigManager:
         self._data["profiles"].setdefault(prof, {})[key] = value
         self.save()
 
-    # ------------------------------------------------------------------ #
-    #                       Auto-selection via LLM
-    # ------------------------------------------------------------------ #
+    # ---------- Auto-selection via LLM ----------
     def auto_select(self,
                     llm,
                     context_desc: str
