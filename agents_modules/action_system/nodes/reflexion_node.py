@@ -18,7 +18,7 @@ def reflexion_node(memory, cognition_module, step):
     print(f"[ReflexionNode] Reflexion Thought: {reflexion_thought}")
 
     # Save to memory
-    memory.append_scratchpad(f"[ReflexionNode @ step {step}]: {reflexion_thought}")
+    memory.add_scratchpad(f"[ReflexionNode @ step {step}]: {reflexion_thought}")
     memory.write_event({
         "type": "reflexion_event",
         "step": step,

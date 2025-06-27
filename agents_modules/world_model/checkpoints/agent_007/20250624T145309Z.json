@@ -1,0 +1,48 @@
+{
+  "meta": {
+    "agent_name": "agent_007"
+  },
+  "agent_profile": {
+    "basic": {
+      "name": "agent_007",
+      "role": "observer",
+      "capabilities": [
+        "monitor",
+        "report"
+      ],
+      "description": "An intelligent observer agent."
+    },
+    "psych": {
+      "cooperation": "cooperative",
+      "risk_tolerance": "medium",
+      "exploration_rate": 0.6,
+      "communication": "concise"
+    },
+    "relations": [],
+    "custom_notes": "entered fallback mode"
+  },
+  "task_context": {
+    "role": null,
+    "task_status": "paused",
+    "pause_reason": "safety_check",
+    "current_action": null,
+    "event": null,
+    "location": null,
+    "entities": null
+  },
+  "external_inputs": [
+    {
+      "category": "user_input",
+      "content": {
+        "intent": "clarify_request",
+        "target": "robot_arm_1",
+        "constraints": [
+          "time < 5s",
+          "priority high"
+        ]
+      }
+    }
+  ],
+  "ext_knowledge": [],
+  "feedback": []
+}

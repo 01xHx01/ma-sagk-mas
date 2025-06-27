@@ -1,9 +1,16 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
 from __future__ import annotations
-from typing import Dict, Any, List, Optional
 import random
 import os
+import json
 from dotenv import load_dotenv
+from typing import Dict, Any, List, Optional
 
+# ========== Third-Party Packages ==========
 try:
     import dspy
     from dspy import (
@@ -21,9 +28,8 @@ try:
 except ImportError:
     _DSPY_AVAILABLE = False
 
-# ---- Internal Dependencies ----
+# ========== Internal Application Modules ==========
 from agents_modules.cognition.cognition_base import ReasoningStrategy, CognitionModule
-
 
 # ========== Load environment + set LM ==========
 load_dotenv()
@@ -33,7 +39,9 @@ if _DSPY_AVAILABLE and not dspy.settings.lm:
         raise RuntimeError("OPENAI_API_KEY not set in .env")
     dspy.settings.configure(lm=dspy.LM(model="gpt-4o",api_key=api_key))
        
-# ========== unified reasoner ==========
+# ===================================================================
+#                             CLASS: MemoryAwareReasoner
+# ===================================================================
 class MemoryAwareReasoner(ReasoningStrategy):
     """
     A mix-in / base-class that provides:
@@ -43,7 +51,7 @@ class MemoryAwareReasoner(ReasoningStrategy):
       • helper to build prompt prefix
     """
     # ------------------------------------------------------------------ #
-    #                       ctor                      
+    #                       Constructor
     # ------------------------------------------------------------------ #
     def __init__(self, few_shot_window: int = 5):
         # Few-shot caching
@@ -53,7 +61,7 @@ class MemoryAwareReasoner(ReasoningStrategy):
         self.injected_reflections: List[str] = []
 
     # ------------------------------------------------------------------ #
-    #                       public helpers                      
+    #                       Public API Methods
     # ------------------------------------------------------------------ #
     def gather_context(
         self,
@@ -63,19 +71,39 @@ class MemoryAwareReasoner(ReasoningStrategy):
         k_mem: int = 3,
     ) -> Dict[str, Any]:
         """
-        Collect memory snippets & reflections for current observation.
-        Return a dict you can pass to DSPy or manual prompt builder.
+        Collect semantic / procedural / scenario memory snippets
+        + reflections + recent few-shot examples.
         """
         # 1) memory
         memory_snips: List[str] = []
         if cognition.memory:
             try:
-                memory_snips = cognition.memory.retrieve(observation, k_mem)
-            except Exception:
-                memory_snips = []
+                # >>>>>> semantic <<<<<<
+                sem_hits = cognition.memory.retrieve_semantic(observation,
+                                                              top_k=k_mem)
+                memory_snips.extend(sem_hits)
 
-        # 2) reflections (From the Learning Module + Lifecycle Injection)
-        reflections = getattr(cognition, "injected_reflections", []) or self.injected_reflections
+                # >>>>>> procedural <<<<<<
+                proc_hits = cognition.memory.procedure.query(observation, k=2)
+                for h in proc_hits:
+                    memory_snips.append(f"[PROC] {json.dumps(h, ensure_ascii=False)}")
+
+                # >>>>>> scenario (GraphRAG) <<<<<<
+                scen_result = cognition.memory.retrieve_scenario(
+                    observation,
+                    context="reasoning",
+                    top_k=2,
+                )
+                memory_snips.extend(
+                    [f"[SCEN] {c}" for c in scen_result.get("context_chunks", [])[:2]]
+                )
+            except Exception as e:
+                print(f"[Warning] Memory gather_context failed: {e}")
+                pass
+
+        reflections = (
+            getattr(cognition, "injected_reflections", []) or self.injected_reflections
+        )
 
         return {
             "memory": memory_snips,
@@ -84,7 +112,8 @@ class MemoryAwareReasoner(ReasoningStrategy):
             "external": ext_ctx or {},
         }
 
-    def format_prefix(self, ctx: Dict[str, Any]) -> str:
+    @staticmethod
+    def format_prefix(ctx: Dict[str, Any]) -> str:
         """The collected contexts are concatenated into a text prefix."""
         sections: List[str] = []
 
@@ -112,9 +141,9 @@ class MemoryAwareReasoner(ReasoningStrategy):
         raise NotImplementedError()
 
 # ===================================================================
-# Handwritten reasoners
-# =================================================================== 
-       
+#                             CLASS: Handwritten reasoners
+# ===================================================================
+
 # ========== CoT ==========
 class CoTReasoner(MemoryAwareReasoner):
     def think(self, cognition, observation, context):
@@ -125,7 +154,7 @@ class CoTReasoner(MemoryAwareReasoner):
             "Think step-by-step and reference the context above if helpful.\n\n"
             f"Observation: {observation}\nThought:"
         )
-        return cognition.llm.predict(prompt)
+        return cognition.llm.invoke(prompt).content
 
     def decide(self, cognition, thought):
         answer = thought.split("Answer:")[-1].strip()
@@ -334,15 +363,3 @@ __all__ = [
     "DSPyBestOfNReasoner",
     "DSPyMultiChainCompareReasoner"
 ]
-
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----   

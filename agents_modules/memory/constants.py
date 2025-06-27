@@ -13,7 +13,6 @@ from typing import Any, Dict
 from langchain.schema import AIMessage, HumanMessage, SystemMessage
 
 # ========== Internal Application Modules ==========
-from .memory_item import EventRecord
 
 # ==============================================================================
 # Environment Variables
@@ -69,6 +68,11 @@ MEMORY_GATE_DEFAULT_CFG = {
     "lambda": [0.5, 0.3, 0.2],
     "mu": [0.5, 0.3, 0.2],
     "forget_threshold": 1.2,
+    "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+    }
 }
 # ==============================================================================
 # Working memory configuration
@@ -80,9 +84,15 @@ WORKING_MEMORY_DEFAULT_CFG = {
     "wm_checkpoints": str(KNOWLEDGE_BASE_DIR / "wm_checkpoints"),
     "ROLE_MAP": {
         "human": HumanMessage,
-        "ai": AIMessage,
+        "user_input": HumanMessage,
         "system": SystemMessage,
-        "agent": AIMessage
+        "self_state": SystemMessage,
+        "env_change": SystemMessage,
+        "ext_knowledge": SystemMessage,
+        "feedback": SystemMessage,
+        "ai": AIMessage,
+        "agent": AIMessage,
+        "agent_msg": AIMessage,
     }
 }
 

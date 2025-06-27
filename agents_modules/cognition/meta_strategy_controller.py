@@ -1,27 +1,3 @@
-"""
-Meta-strategy controller that learns when to use different DSPy reasoning strategies
-(CoT, ToT, CoV, etc.) using a simple memory-based reward mechanism.
-
-V1 examples:
-context = agent.meta_controller.infer_context(agent.llm, observation)
-agent.current_strategy = agent.meta_controller.select(list(agent.reasoner_map.keys()), context)
-agent.reasoner = agent.reasoner_map[agent.current_strategy]()
-
-V2 examples:
-meta = StrategyMetaController(
-    llm=agent.llm,
-    reasoner_map=agent.reasoner_map,
-    cfg_path="meta_strategy.json"
-)
-agent.meta_controller = meta
-
-meta.on_observation(obs)
-strat = meta.select()
-agent.current_strategy = strat
-agent.reasoner = agent.reasoner_map[strat]()
-...
-meta.on_result(strat, reward=result.get("reward", -1))
-"""
 import json
 import os
 import math
@@ -136,6 +112,9 @@ class StrategyMetaControllerV1:
     def report(self) -> Dict[str, Dict[str, float]]:
         return {k: dict(v) for k, v in self.strategy_stats.items()}
 
+# ===================================================================
+#                             CLASS: StrategyMetaControllerV2
+# ===================================================================
 class StrategyMetaControllerV2:
     """
     * Maintain the JSON configuration file of "Scenario → Meta-Strategy Weight Distribution"
@@ -200,7 +179,7 @@ class StrategyMetaControllerV2:
             "Label:"
         )
         try:
-            label = self.llm.predict(prompt).strip().lower().replace(" ", "_")
+            label = self.llm.invoke(prompt).strip().lower().replace(" ", "_")
         except Exception:
             label = "default"
 
@@ -281,15 +260,3 @@ class StrategyMetaControllerV2:
 
     def report(self):  # for debugging
         return {"cfg": self.cfg, "stats": dict(self.stats)}
-
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----  

@@ -91,8 +91,8 @@ for state in app.stream(initial_state):
 
 # ---------- 5. Add dialogue to WM ----------
 wm = mem.start_task("industry-task-001")
-wm.add("human", "Please speed up Conveyor B.")
-wm.add("agent", "Understood, increasing Conveyor B speed.")
+wm.add_dialogue("human", "Please speed up Conveyor B.")
+wm.add_dialogue("agent", "Understood, increasing Conveyor B speed.")
 
 # ---------- 6. Write sensory ----------
 mem.write_sensory("Conveyor speed increased by 10%", context="robotics")

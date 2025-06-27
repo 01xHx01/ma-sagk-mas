@@ -75,7 +75,7 @@ class ReActReflexionLifecycle:
             reflection = f"Action `{action}` failed because {result.get('error', 'unknown')}."
             ref_item = {"level": "action", "content": reflection, "meta": {"obs": obs, "attempt": attempt}}
             agent.memory.write_event({"reflection": ref_item})
-            agent.reflection_pool.add(**ref_item)
+            agent.reflection_pool.add_dialogue(**ref_item)
             agent.meta_strategy.update(agent.current_strategy, success=False)
             agent.switch_reasoner()
         return {

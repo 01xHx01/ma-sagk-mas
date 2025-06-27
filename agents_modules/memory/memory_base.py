@@ -9,7 +9,7 @@ import json
 import os
 import logging
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 # ========== Third-Party Packages ==========
 from instructor import patch
@@ -33,13 +33,16 @@ from .constants import (
     LOG_DIR,
 )
 
-from .memory_item import EventRecord
+from .event_record import EventRecord
+from .memory_item import MemoryItem
+from .memory_filter import MemoryFilter
 from .procedural_memory import ProceduralMemory
 from .scenario_memory import ScenarioMemory
 from .semantic_memory import SemanticMemory
 from .short_term_memory import ShortTermMemory
 from .working_memory import WorkingMemory
 from .long_term_learning_memory import LongTermLearningMemory
+from agents_modules.profiling import Profile
 
 # ===================================================================
 #                   Environment & default constants
@@ -58,7 +61,21 @@ logger = logging.getLogger(__name__)
 #                             UTILS
 # ===================================================================
 
-# ========== Data Models ==========
+# ========== DecayPolicy ==========
+class DecayPolicy:
+    def __init__(
+            self,
+            exploration_rate: float = 0.5,
+            decay_interval: int = 100
+    ):
+        self.counter = 0
+        self.decay_interval = int(decay_interval * (1.0 - exploration_rate))
+
+    def should_decay(self) -> bool:
+        self.counter += 1
+        return self.counter % self.decay_interval == 0
+
+# ========== _MemoryTypeOutput ==========
 class _MemoryTypeOutput(BaseModel):
     """Structured LLM output used for event classification."""
     category: str = Field(pattern="^(semantics|scenario|procedure)$")
@@ -77,8 +94,13 @@ class MemoryModule:
         agent_id: str,
         *,
         use_vectors: bool = False,
+        memory_filter: Optional[MemoryFilter] = None,
+        profile: Optional[Profile] = None,
     ) -> None:
         self.agent_id = agent_id
+        self.profile = profile
+        self.memory_filter = memory_filter or MemoryFilter()
+        self.decay_policy = DecayPolicy(profile.psych.exploration_rate)
 
         # ~~~~~~ Hyper‑parameters ~~~~~~
         self._gate_mgr = GateConfigManager()
@@ -94,6 +116,7 @@ class MemoryModule:
         self.stm = ShortTermMemory(prefix=f"stm:{agent_id}",
                                    use_vectors=use_vectors,
                                    cfg=self._hyper)
+        self.mental_state = None
 
         # ~~~~~~ Long‑term memory ~~~~~~
         self.semantic = SemanticMemory()
@@ -117,27 +140,107 @@ class MemoryModule:
         logger.info("MemoryBase ready for agent=%s", agent_id)
 
     # ------------------------------------------------------------------ #
-    #                    Internal helpers
+    #                       Working‑memory
     # ------------------------------------------------------------------ #
-    def _classify_event_with_llm(self,
-                                 event: EventRecord
-                                 ) -> str:
-        """Classify an event using a tiny structured‑output LLM call."""
-        try:
-            event_json_str = json.dumps(event.model_dump(), ensure_ascii=False, indent=2)
-            prompt = MEMORY_SYSTEM_DEFAULT_CFG["CLASSIFIER_PROMPT"].format(event_json=event_json_str)
-            response: _MemoryTypeOutput = self.structured_llm.chat.completions.create(
-                model=MEMORY_SYSTEM_DEFAULT_CFG["CLASSIFIER_LLM"].get("MODEL_NAME"),
-                response_model=_MemoryTypeOutput,
-                messages=[{"role": "user", "content": prompt}],
+    def start_task(
+            self,
+            task_id: str
+    ) -> WorkingMemory:
+        if task_id not in self._wm_pool:
+            self._wm_pool[task_id] = WorkingMemory(
+                agent_id=self.agent_id,
+                session_id=task_id,
+                stm=self.stm,
             )
-            return response.category.lower()
-        except (ValidationError, Exception) as e:  # fall‑back to semantic
-            logger.warning("[LLM classify failed] %s", e)
-            return "semantic"
+        return self._wm_pool[task_id]
 
-    def _route_event_to_ltm(self,
-                            event: EventRecord) -> None:
+    def add_perception_dialogue(
+            self,
+            task_id: str,
+            perception_event: Dict[str, Any]
+    ) -> None:
+        self.start_task(task_id).add_perception_dialogue(perception_event)
+
+    def add_dialogue(
+            self,
+            task_id: str,
+            role: str,
+            content: str
+    ) -> None:
+        self.start_task(task_id).add_dialogue(role, content)
+
+    def add_scratch(
+            self,
+            task_id: str,
+            content: str
+    ) -> None:
+        self.start_task(task_id).add_scratchpad(content)
+
+    def add_profile(self, task_id: str, profile: Profile):
+        self.start_task(task_id).add_profile(profile)
+
+    def complete_task(
+            self,
+            task_id: str
+    ) -> Tuple[List[EventRecord], str]:
+        traj, formatted = self.stm.finalize_task(task_id)
+        if not traj:
+            return [], "No trajectory found."
+
+        wm = self._wm_pool.pop(task_id, None)
+        if wm:
+            wm.clear()
+
+        return traj, formatted
+
+    def get_working_memory(self,
+                           task_id: str
+                           ) -> Optional[WorkingMemory]:
+        return self._wm_pool.get(task_id)
+
+    # ------------------------------------------------------------------ #
+    #                       Short-term memory
+    # ------------------------------------------------------------------ #
+    def write_event(self, event: EventRecord) -> None:
+        self.stm.add(event)
+
+    # ---------- Reflection gate ----------
+    def set_mental_state(self, mental_state):
+        self.mental_state = mental_state
+        self.stm.set_mental_state(mental_state)
+
+    def drain_reflections(self, cond=None, max_items=100) -> List[EventRecord]:
+        cond = cond or (lambda itm: itm.retain_score() > itm.forget_score())
+
+        items = self.stm.gate_to_reflection_pool(cond)
+
+        for itm in items[:max_items]:
+            self.learning.add_reflection(itm.task_id, itm.content)
+
+        return items[:max_items]
+
+    # ---------- Hyper-parameter tuning ----------
+    def tune_hyper_params(self, lambda_vals=None, mu_vals=None, forget_thr=None) -> None:
+        if lambda_vals:
+            self._gate_mgr.update_param("lambda", list(lambda_vals))
+        if mu_vals:
+            self._gate_mgr.update_param("mu", list(mu_vals))
+        if forget_thr is not None:
+            self._gate_mgr.update_param("forget_threshold", forget_thr)
+
+        self._hyper = self._gate_mgr.get_active()
+        self.stm.cfg = self._hyper
+
+    def step(self):
+        if self.decay_policy.should_decay():
+            dropped = self.stm.forget()
+            print(f"[MemoryModule] STM decay triggered, dropped {len(dropped)} items.")
+
+    # ------------------------------------------------------------------ #
+    #                       Long-term memory
+    # ------------------------------------------------------------------ #
+    def route_event_to_ltm(self,
+                           event: EventRecord) -> None:
         """Send the event to the correct long‑term store(s)."""
         etype = event.type
         if etype == TYPE_REFLECTION:
@@ -164,108 +267,26 @@ class MemoryModule:
         else:
             self.semantic.add(event)
 
-    @staticmethod
-    def _to_event_record(event: Dict[str, Any]) -> EventRecord:
-        return EventRecord(
-            task_id=event.get("task_id", "task_default"),
-            agent_id=event.get("agent_id", "agent_default"),
-            type=event.get("type", "event"),
-            content=event.get("content") or json.dumps(event, ensure_ascii=False),
-            context=event.get("context"),
-            tool=event.get("tool"),
-            args=event.get("args"),
-            result=event.get("result"),
-            ts=event.get("ts", time.time()),
-            meta=event.get("meta") or {},
-        )
-
-    # ------------------------------------------------------------------ #
-    #                       Public API Methods
-    # ------------------------------------------------------------------ #
-
-    # ---------- Working‑memory helpers ----------
-    def start_task(self, task_id: str) -> WorkingMemory:
-        if task_id not in self._wm_pool:
-            self._wm_pool[task_id] = WorkingMemory(
-                agent_id=self.agent_id,
-                session_id=task_id,
-                stm=self.stm,
+    def _classify_event_with_llm(self,
+                                 event: EventRecord
+                                 ) -> str:
+        """Classify an event using a tiny structured‑output LLM call."""
+        try:
+            event_json_str = json.dumps(event.model_dump(), ensure_ascii=False, indent=2)
+            prompt = MEMORY_SYSTEM_DEFAULT_CFG["CLASSIFIER_PROMPT"].format(event_json=event_json_str)
+            response: _MemoryTypeOutput = self.structured_llm.chat.completions.create(
+                model=MEMORY_SYSTEM_DEFAULT_CFG["CLASSIFIER_LLM"].get("MODEL_NAME"),
+                response_model=_MemoryTypeOutput,
+                messages=[{"role": "user", "content": prompt}],
             )
-        return self._wm_pool[task_id]
+            return response.category.lower()
+        except (ValidationError, Exception) as e:  # fall‑back to semantic
+            logger.warning("[LLM classify failed] %s", e)
+            return "semantic"
 
-    def complete_task(self, task_id: str, summarize=True) -> Tuple[List[EventRecord], str]:
-        traj, formatted = self.stm.finalize_task(task_id)
-        if not traj:
-            return [], "No trajectory found."
-
-        for ev in traj:
-            self._route_event_to_ltm(ev)
-
-        if summarize:
-            try:
-                self.learning.add_summary(task_id, formatted)
-            except Exception as exc:
-                logger.warning("[LearningMemory] failed to add summary: %s", exc)
-
-        wm = self._wm_pool.pop(task_id, None)
-        if wm:
-            wm.clear()
-
-        self.semantic.flush()
-        self.procedure.save()
-
-        return traj, formatted
-
-    def get_working_memory(self,
-                           task_id: str
-                           ) -> Optional[WorkingMemory]:
-        return self._wm_pool.get(task_id)
-
-    def add_dialogue(self, task_id: str, role: str, content: str) -> None:
-        self.start_task(task_id).add(role, content)
-
-    def add_scratch(self, task_id: str, content: str) -> None:
-        self.start_task(task_id).append_scratchpad(content)
-
-    # ---------- Reflection gate ----------
-    def drain_reflections(self, cond=None, max_items=100) -> List[EventRecord]:
-        cond = cond or (lambda itm: itm.retain_score() > itm.forget_score())
-
-        items = self.stm.gate_to_reflection_pool(cond)
-
-        for itm in items[:max_items]:
-            self.learning.add_reflection(itm.task_id, itm.content)
-
-        return items[:max_items]
-
-    # ---------- write ----------
-    def write_event(self, event: Dict[str, Any]) -> None:
-        """Store *any* structured event.
-
-        1. Serialises and appends to STM (which handles reflection‑gating).
-        2. Routes into the relevant LTM subsystem.
-        """
-        e = self._to_event_record(event)
-        self.stm.add(e)
-        self._route_event_to_ltm(e)
-
-    def write_sensory(self,
-                      text: str,
-                      context: str
-                      ) -> None:
-        event = EventRecord(
-            task_id="sensory_task",
-            agent_id="agent_default",
-            type="sensory",
-            content=text,
-            context=context,
-            meta={"source": "sensory"},
-        )
-        self.stm.add(event)
-        self.semantic.add(event)
-        self.scenario.add(event)
-
-    # ---------- retrieve ----------
+    # ------------------------------------------------------------------ #
+    #                       Retrieve
+    # ------------------------------------------------------------------ #
     def retrieve_semantic(self,
                           query: str,
                           *,
@@ -296,19 +317,9 @@ class MemoryModule:
                            ) -> List[Dict[str, Any]]:
         return self.procedure.query(keyword, k=top_k)
 
-    # ---------- Hyper-parameter tuning ----------
-    def tune_hyper_params(self, lambda_vals=None, mu_vals=None, forget_thr=None) -> None:
-        if lambda_vals:
-            self._gate_mgr.update_param("lambda", list(lambda_vals))
-        if mu_vals:
-            self._gate_mgr.update_param("mu", list(mu_vals))
-        if forget_thr is not None:
-            self._gate_mgr.update_param("forget_threshold", forget_thr)
-
-        self._hyper = self._gate_mgr.get_active()
-        self.stm.cfg = self._hyper
-
-    # ---------- Persistence & cleanup ----------
+    # ------------------------------------------------------------------ #
+    #                       Persistence & cleanup
+    # ------------------------------------------------------------------ #
     def save(self) -> None:
         # Flush vector indices / JSON stores
         self.semantic.flush()
@@ -322,3 +333,23 @@ class MemoryModule:
         self.learning.close()
         # STM flushes to Redis automatically; WM are ephemeral
         logger.info("MemoryBase closed for agent=%s", self.agent_id)
+
+    # ------------------------------------------------------------------ #
+    #                    Internal helpers
+    # ------------------------------------------------------------------ #
+
+    @staticmethod
+    def _to_event_record(event: Dict[str, Any]) -> EventRecord:
+        return EventRecord(
+            task_id=event.get("task_id", "task_default"),
+            agent_id=event.get("agent_id", "agent_default"),
+            type=event.get("type", "event"),
+            content=event.get("content") or json.dumps(event, ensure_ascii=False),
+            context=event.get("context"),
+            tool=event.get("tool"),
+            args=event.get("args"),
+            result=event.get("result"),
+            ts=event.get("ts", time.time()),
+            meta=event.get("meta") or {},
+        )
+

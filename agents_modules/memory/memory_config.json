@@ -4,32 +4,62 @@
     "default": {
       "lambda": [0.5, 0.3, 0.2],
       "mu": [0.5, 0.3, 0.2],
-      "forget_threshold": 1.2
+      "forget_threshold": 1.2,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     },
     "research_mode": {
       "lambda": [0.4, 0.2, 0.1],
       "mu": [0.7, 0.2, 0.1],
-      "forget_threshold": 0.8
+      "forget_threshold": 0.8,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     },
     "multi_agent_sim": {
       "lambda": [0.6, 0.4, 0.1],
       "mu": [0.6, 0.2, 0.2],
-      "forget_threshold": 1.5
+      "forget_threshold": 1.5,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     },
     "high_precision_mode": {
       "lambda": [0.3, 0.2, 0.1],
       "mu": [0.8, 0.3, 0.2],
-      "forget_threshold": 0.6
+      "forget_threshold": 0.6,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     },
     "aggressive": {
       "lambda": [0.8, 0.5, 0.3],
       "mu": [0.3, 0.2, 0.1],
-      "forget_threshold": 0.3
+      "forget_threshold": 0.3,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     },
     "conservative": {
       "lambda": [0.2, 0.1, 0.1],
       "mu": [0.9, 0.4, 0.2],
-      "forget_threshold": 2.5
+      "forget_threshold": 2.5,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
     }
   }
 }

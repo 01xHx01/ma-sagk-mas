@@ -9,7 +9,7 @@ import logging
 from typing import Any, Dict, List
 
 # ========== Internal Application Modules ==========
-from .memory_item import EventRecord
+from .event_record import EventRecord
 from .constants import PROCEDURE_MEMORY_DEFAULT_CFG, LOG_DIR
 
 # ===================================================================
@@ -34,6 +34,9 @@ class ProceduralMemory:
     def __init__(self,
                  json_path: str=PROCEDURE_MEMORY_DEFAULT_CFG["procedure_db"],
                  ):
+        # ------------------------------------------------------------------ #
+        #                       Constructor
+        # ------------------------------------------------------------------ #
         self.json_path = json_path
         self.records: List[Dict[str, Any]] = []
         self._load()
@@ -41,8 +44,17 @@ class ProceduralMemory:
                     len(self.records),
                     self.json_path)
 
+    def _load(self) -> None:
+        if os.path.isfile(self.json_path):
+            with open(self.json_path, "r", encoding="utf-8") as f:
+                self.records = json.load(f)
+            logger.info("_load: loaded %d records from %s", len(self.records), self.json_path)
+        else:
+            self.records = []
+            logger.info("_load: no existing file at %s, starting empty", self.json_path)
+
     # ------------------------------------------------------------------ #
-    #                       core ops
+    #                       IO
     # ------------------------------------------------------------------ #
     def add(self,
             event: EventRecord
@@ -94,12 +106,3 @@ class ProceduralMemory:
         logger.info("save: %d records saved to %s",
                     len(self.records),
                     self.json_path)
-
-    def _load(self) -> None:
-        if os.path.isfile(self.json_path):
-            with open(self.json_path, "r", encoding="utf-8") as f:
-                self.records = json.load(f)
-            logger.info("_load: loaded %d records from %s", len(self.records), self.json_path)
-        else:
-            self.records = []
-            logger.info("_load: no existing file at %s, starting empty", self.json_path)

@@ -28,13 +28,13 @@ wm = WorkingMemory(
 # ===================================================================
 
 # ========== Step 1: Add user message ==========
-wm.add(role="human", content="Hello, how is the weather today?")
+wm.add_dialogue(role="human", content="Hello, how is the weather today?")
 
 # ========== Step 2: Add AI reply ==========
-wm.add(role="ai", content="Today is a sunny day with a temperature around 25 degrees.")
+wm.add_dialogue(role="ai", content="Today is a sunny day with a temperature around 25 degrees.")
 
 # ========== tep 3: Add Scratchpad ==========
-wm.append_scratchpad("The weather API query was successful.")
+wm.add_scratchpad("The weather API query was successful.")
 
 # ========== Step 4: Get Scratchpad ==========
 scratchpad_list = wm.get_scratchpad()

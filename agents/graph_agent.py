@@ -3,7 +3,7 @@ from __future__ import annotations
 from config import get_settings
 from .llm_agent import LLMEmbeddedAgent
 from utils.neo4j_client import Neo4jClient
-from agents.base import BaseAgent
+from agents.base_agent import BaseAgent
 
 _cfg = get_settings()
 

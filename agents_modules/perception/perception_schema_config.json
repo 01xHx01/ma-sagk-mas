@@ -3,23 +3,23 @@
     "user_input": {
       "fields": {
         "intent": {
-          "type": "string",
+          "type": "str",
           "desc": "User goal or intent",
-          "map_to": "meta.intent",
-          "importance": 0.9
+          "map_to": "meta.intent"
         },
         "target": {
-          "type": "string",
+          "type": "str",
           "desc": "Target of the user command",
           "map_to": "meta.entities"
         },
         "summary": {
-          "type": "string",
+          "type": "str",
           "desc": "Summarized content",
-          "map_to": "content"
+          "map_to": "content",
+          "importance": 0.5
         },
         "source": {
-          "type": "string",
+          "type": "str",
           "default": "user",
           "map_to": "source"
         }
@@ -29,23 +29,23 @@
     "self_state": {
       "fields": {
         "task_id": {
-          "type": "string",
+          "type": "str",
           "map_to": "task_id"
         },
         "task_status": {
-          "type": "string",
+          "type": "str",
           "map_to": "meta.task_status"
         },
         "role": {
-          "type": "string",
+          "type": "str",
           "map_to": "meta.role"
         },
         "summary": {
-          "type": "string",
+          "type": "str",
           "map_to": "content"
         },
         "source": {
-          "type": "string",
+          "type": "str",
           "default": "internal",
           "map_to": "source"
         }
@@ -55,7 +55,7 @@
     "tool_result": {
       "fields": {
         "tool": {
-          "type": "string",
+          "type": "str",
           "map_to": "tool"
         },
         "args": {
@@ -63,15 +63,15 @@
           "map_to": "args"
         },
         "result": {
-          "type": "string",
+          "type": "str",
           "map_to": "result"
         },
         "summary": {
-          "type": "string",
+          "type": "str",
           "map_to": "content"
         },
         "source": {
-          "type": "string",
+          "type": "str",
           "default": "tool",
           "map_to": "source"
         }
@@ -81,19 +81,19 @@
     "sensor_event": {
       "fields": {
         "summary": {
-          "type": "string",
+          "type": "str",
           "map_to": "content"
         },
         "sensor_id": {
-          "type": "string",
+          "type": "str",
           "map_to": "source"
         },
         "value": {
-          "type": "string",
+          "type": "str",
           "map_to": "meta.reading"
         },
         "timestamp": {
-          "type": "string",
+          "type": "str",
           "map_to": "ts"
         }
       }

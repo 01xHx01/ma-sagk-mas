@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "agent_name": "agent_007"
+  },
+  "agent_profile": {
+    "custom_notes": "entered fallback mode"
+  },
+  "task_context": {
+    "task_status": "paused",
+    "pause_reason": "safety_check"
+  },
+  "external_inputs": [
+    {
+      "category": "user_input",
+      "content": {
+        "intent": "clarify_request",
+        "target": "robot_arm_1",
+        "constraints": [
+          "time < 5s",
+          "priority high"
+        ]
+      }
+    }
+  ],
+  "ext_knowledge": [],
+  "feedback": []
+}

@@ -19,7 +19,7 @@ def action_node(
     result = {"success": True, "output": f"Executed {action_step}"}
 
     # Update Memory
-    memory.append_scratchpad(f"[ActionNode] {action_step}: {result}")
+    memory.add_scratchpad(f"[ActionNode] {action_step}: {result}")
     memory.write_event({
         "type": "action_feedback",
         "action": action_step,

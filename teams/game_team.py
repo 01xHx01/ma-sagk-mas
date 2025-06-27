@@ -2,7 +2,7 @@ from typing import Sequence, Any
 from autogen_agentchat.teams import RoundRobinGroupChat
 from autogen_agentchat.conditions import MaxMessageTermination
 
-from agents.base import BaseAgent
+from agents.base_agent import BaseAgent
 from agents.llm_agent import LLMEmbeddedAgent
 from agents.graph_agent import GraphAgent
 from config import get_settings

@@ -1,0 +1,70 @@
+{
+  "version": "v3.0",
+  "graph": {
+    "directed": true,
+    "multigraph": false,
+    "graph": {},
+    "nodes": [
+      {
+        "id": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+      },
+      {
+        "id": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      },
+      {
+        "id": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+      }
+    ],
+    "links": [
+      {
+        "action": "start_work",
+        "metadata": {
+          "timestamp": "2025-06-24T18:51:09.115995+00:00",
+          "version": "v3.0",
+          "probability": 0.9,
+          "reward": 5.0
+        },
+        "source": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b",
+        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      },
+      {
+        "action": "pause",
+        "metadata": {
+          "timestamp": "2025-06-24T18:51:09.115995+00:00",
+          "version": "v3.0",
+          "probability": 0.7,
+          "reward": -2.0
+        },
+        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
+        "target": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+      },
+      {
+        "action": "stop",
+        "metadata": {
+          "timestamp": "2025-06-24T18:51:09.115995+00:00",
+          "version": "v3.0",
+          "probability": 0.95,
+          "reward": 2.0
+        },
+        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
+        "target": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+      },
+      {
+        "action": "resume",
+        "metadata": {
+          "timestamp": "2025-06-24T18:51:09.115995+00:00",
+          "version": "v3.0",
+          "probability": 0.85,
+          "reward": 3.0
+        },
+        "source": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406",
+        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      }
+    ]
+  },
+  "state_id_map": {
+    "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"idle\"}}",
+    "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"working\"}}",
+    "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"paused\"}}"
+  }
+}

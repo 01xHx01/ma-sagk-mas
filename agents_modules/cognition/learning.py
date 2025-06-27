@@ -1,49 +1,46 @@
-"""
-* Multi-Tier learning module – Reflexion-style.
-* Compatible with memory_base.MemoryModule unified event schema.
-* Uses the `instructor` package to force the LLM to emit structured JSON
-* for low / mid / high-level reflections.
-"""
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from dataclasses import dataclass, asdict
 from dotenv import load_dotenv
 from typing import Dict, Any, List, Optional, Callable
-from instructor import patch
 from pydantic import BaseModel, Field, ValidationError
+
+# ========== Third-Party Packages ==========
+from instructor import patch
 from neo4j import GraphDatabase
 from sentence_transformers import SentenceTransformer
+from openai import OpenAI
 
+from agents_modules.cognition.cognition_base import LearningStrategy
+# ========== Internal Application Modules ==========
+from agents_modules.memory.memory_base import MemoryModule
+from agents_modules.memory.event_record import EventRecord
+from agents_modules.cognition.reflection_pool import ReflectionPool, SemanticRetriever
+
+# ===================================================================
+#                             Environment & default constants
+# ===================================================================
 load_dotenv()
 
 NEO4J_URI = os.getenv("NEO4J_URI")
 NEO4J_USER = os.getenv("NEO4J_USER")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
 
-# ---- Internal Dependencies ----
-from agents_modules.memory.memory_base import MemoryModule
-from agents_modules.cognition.reflection_pool import (ReflectionPool,
-                                                      SemanticRetriever)
-
 # ===================================================================
-# MultiTierLearning
+#                              UTILS & TYPES
 # ===================================================================
-
-# ========== Reflection Data Structure ==========
 @dataclass
 class Reflection:
-    """
-    Unified reflection object:
-        level: low | mid | high
-        task_type: e.g. "web_search" / "math"
-        fail_root: root cause string
-        suggestion: natural-language fix tip
-    """   
     goal: str
-    level: str          # low | mid | high
+    level: str  # low | mid | high
     task_type: str
     fail_root: str
     suggestion: str
@@ -51,100 +48,118 @@ class Reflection:
     def to_json(self) -> Dict[str, Any]:
         return asdict(self)
 
-# ========== Instructor Schema ==========
 class ReflSchema(BaseModel):
     goal: str = Field(description="Task description or objective")
-    level: str = Field(description="low / mid / high")
+    level: str = Field(pattern="^(low|mid|high)$")
     task_type: str
     fail_root: str
     suggestion: str
-    
-# ========== Learning main class ==========    
+
+# ===================================================================
+#                             CLASS: MultiTierLearning
+# ===================================================================
 class MultiTierLearning:
     """
-    * immediate   – observation caching / few-shot
-    * short_term  – ReAct + Reflexion with hierarchical reflections
-    * long_term   – episodic → semantic derivation (summaries/KG)
+    * immediate – observation caching / few-shot
+    * short_term – ReAct + Reflexion with hierarchical reflexions
+    * long_term – episodic → semantic derivation (summaries/KG)
     """
     def __init__(self, 
                  memory: MemoryModule, 
                  reflections: ReflectionPool,
                  retriever: SemanticRetriever,
+                 *,
                  filter_fn: Optional[Callable[[Dict[str, Any]], bool]] = None,
+                 reflect_every: int = 1,
+                 summarise_every: int = 50,
                  ):
         self.memory = memory
         self.reflections = reflections
         self.retriever = retriever
         self.filter_fn = filter_fn
+        self.reflect_every = max(reflect_every, 1)
+        self.summarise_every = max(summarise_every, 10)
+
+        # ~~~~~~ helpers ~~~~~~
         self.embedder = SentenceTransformer("all-MiniLM-L6-v2")
+        self._refl_ctr = 0
+        self._sum_ctr = 0
+        self._typed_llm = None  # lazy init
 
     # ------------------------------------------------------------------ #
-    #                       Helper                        
+    #                       Utility Methods / Static Helpers
     # ------------------------------------------------------------------ #
+    def _typed_model(self):
+        if self._typed_llm is None:
+            api_key = os.getenv("OPENAI_API_KEY")
+            raw = OpenAI(api_key=api_key)
+            self._typed_llm = patch(raw)
+        return self._typed_llm
 
-    # ---- build unified event ----    
     @staticmethod
+    def _now_ts() -> float:
+        return datetime.now(timezone.utc).timestamp()
+
     def _make_event(
-        event_type: str,
-        payload: Dict[str, Any],
+        self,
+        *,
+        mtype: str,
+        content: str,
         agent,
+        context: str = "cognition",
         meta: Optional[Dict[str, Any]] = None,
+        tool: Optional[str] = None,
+        args: Optional[Dict[str, Any]] = None,
+        result: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Return a dict that follows the unified event schema."""
+        """Return dict fully aligned with `EventRecord`."""
         return {
-            "type": event_type,
-            "timestamp": datetime.now().isoformat(),
-            "agent_id": getattr(agent, "agent_id", "agent-1"),
+            "task_id": getattr(agent, "task_id", "task_default"),
+            "agent_id": getattr(agent, "agent_id", "agent_default"),
+            "type": mtype,
+            "content": content,
+            "context": context,
+            "tool": tool,
+            "args": args,
+            "result": result,
+            "ts": self._now_ts(),
             "meta": meta or {},
-            "payload": payload,
         }
 
     # ---- Reflexion Generation via Instructor ----
     @staticmethod
-    def _generate_layered_reflection(self, 
-                                     agent, 
-                                     action: Dict[str, Any], 
-                                     result: Dict[str, Any]
-                                     ) -> List[Reflection]:
-        """
-        * Produce low / mid / high level reflections based on a failure.
-        * Returns a list of Reflection dataclass instances.
-        * Ask the LLM to return 3 reflection objects in JSON, validated
-        by instructor+pydantic.  
-        * Fallback to static template if LLM output is invalid.        
-        """
+    def _generate_layered_reflections(
+        self,
+        agent,
+        action: Dict[str, Any],
+        result: Dict[str, Any],
+    ) -> List[Reflection]:
+        goal = getattr(agent, "mental_state", {}).get("goal", "N/A")
+        strategy = getattr(agent, "current_strategy", "unknown")
+        task_type = getattr(agent, "mental_state", {}).get("task_type", "general")
         fail_reason = result.get("error", "unknown failure")
-        task_type   = str(action.get("type", "generic"))
-        strategy    = getattr(agent, "current_strategy", "unknown")
-        goal = agent.mental_state.get("goal", {}).get("desc", "unknown goal")
-        
-        typed_llm = patch(agent.llm)
-        
-        # Instructor Prompt
-        system_prompt = (
-            "You are Reflexion module for an autonomous agent.  "
-            "Given a failed action, produce THREE reflections:\n"
-            "  * low  – action-level fix\n"
-            "  * mid  – task-strategy adjustment\n"
-            "  * high – meta-strategy suggestion\n\n"
-            "Return ONLY a JSON array of 3 objects following the schema."
-        )
 
+        sys_prompt = (
+            "You are a reflexion mechanism that produces THREE reflections (low / mid / high) "
+            "to help the agent improve after a failed action. "
+            "Return ONLY a JSON array of three objects matching the schema."
+        )
         user_prompt = (
-            f"Action: {action}\n"
+            f"Action attempted: {json.dumps(action, ensure_ascii=False)}\n"
             f"Failure: {fail_reason}\n"
             f"Goal: {goal}\n"
-            f"Current reasoning strategy: {strategy}\n"
-            "Generate the reflections now."
+            f"Current strategy: {strategy}\n"
+            "Generate reflections now."
         )
-
+        llm = self._typed_model()
         try:
-            models: List[ReflSchema] = typed_llm(
+            models: List[ReflSchema] = llm.chat.completions.create(
+                model="gpt-4o-mini",
+                response_model=List[ReflSchema],
                 messages=[
-                    {"role": "system", "content": system_prompt},
+                    {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                response_model=List[ReflSchema],
                 max_retries=2,
             )
             return [
@@ -153,43 +168,18 @@ class MultiTierLearning:
                     level=m.level,
                     task_type=m.task_type,
                     fail_root=m.fail_root,
-                    suggestion=m.suggestion,        
+                    suggestion=m.suggestion,
                 )
                 for m in models
             ]
         except (ValidationError, Exception):
-            # fallback
+            # fallback heuristics
             return [
-                Reflection(
-                    goal = goal,
-                    level="low",
-                    task_type=task_type,
-                    fail_root=fail_reason,
-                    suggestion=f"Ensure `{action}` is valid in current environment.",    
-                ),
-                Reflection(
-                    goal = goal,
-                    level="mid",
-                    task_type=task_type,
-                    fail_root=fail_reason,
-                    suggestion=(
-                        f"Strategy `{strategy}` may not suit `{task_type}`. "
-                        "Switching strategy."
-                    ),   
-                ),
-                Reflection(
-                    goal = goal,
-                    level="high",
-                    task_type=task_type,
-                    fail_root=fail_reason,
-                    suggestion=(
-                        "Repeated failure indicates meta-policy bias; decrease "
-                        f"weight of `{strategy}` or retrain planner."
-                    ),
-                ),
-            ]       
+                Reflection(goal, "low", task_type, fail_reason, f"Verify parameters for action {action} are valid."),
+                Reflection(goal, "mid", task_type, fail_reason, f"Consider switching reasoning strategy from {strategy}."),
+                Reflection(goal, "high", task_type, fail_reason, "Meta‑policy bias detected; reinforce 'verify' strategy."),
+            ]
 
-    # ---- Strategy Adapt ----
     @staticmethod
     def _adapt_strategy_from_reflection(self, agent, refl: Reflection):
         """
@@ -199,141 +189,30 @@ class MultiTierLearning:
         * meta-policy.
         """
         level = refl.level.lower()
-        suggestion = refl.suggestion.lower()
+        suggestion_lc = refl.suggestion.lower()
 
         if level == "low":
             if hasattr(agent.reasoner, "injected_reflections"):
                 agent.reasoner.injected_reflections.append(f"[Low-level Tip] {refl.suggestion}")
         elif level == "mid":
-            strategy_map = agent.cognition.reasoner_map
-            for key in strategy_map:
-                if key in suggestion:
-                    agent.current_strategy = key
-                    try:
-                        agent.reasoner = strategy_map[key]()
-                    except Exception as e:
-                        print(f"[Warning] Failed to instantiate reasoner '{key}': {e}")
-                    break
+            # Attempt to detect strategy keyword in the suggestion
+            if hasattr(agent, "reasoner_map"):
+                for name in agent.reasoner_map:
+                    if name.lower() in suggestion_lc:
+                        try:
+                            agent.current_strategy = name
+                            agent.reasoner = agent.reasoner_map[name]()
+                        except Exception as exc:
+                            print(f"[Warning] unable to switch to strategy '{name}': {exc}")
+                        break
         elif level == "high":
             meta_ctrl = getattr(agent, "meta_strategy", None)
             if meta_ctrl:
-                meta_ctrl.penalize(agent.current_strategy, weight=0.1)
-                meta_ctrl.reinforce("verify", weight=0.05)  
-        
-    # ------------------------------------------------------------------ #
-    #                       Immediate Learning                       
-    # ------------------------------------------------------------------ #
-    def immediate(self, agent, obs: str):
-        """
-        Can be used for few-shot prompt creation/recent case retrieval initialization.
-        """
-        if hasattr(agent.reasoner, "recent_examples"):
-            agent.reasoner.recent_examples.append(obs)
+                # simple heuristic: penalise current, reinforce 'verify' if exists
+                meta_ctrl.penalize(getattr(agent, "current_strategy", "unknown"), amount=0.1)
+                if "verify" in getattr(agent, "reasoner_map", {}):
+                    meta_ctrl.reinforce("verify", amount=0.05)
 
-        evt = self._make_event(
-            "observation",
-            payload={"content": obs},
-            agent=agent,
-            meta={"phase": "immediate"},
-        )
-        self.memory.write_event(evt)
-        
-    # ------------------------------------------------------------------ #
-    #                       Short-Term Learning                       
-    # ------------------------------------------------------------------ #
-    def short_term(self, 
-                   agent, 
-                   thought: str, 
-                   action: Dict[str, Any], 
-                   result: Dict[str, Any]
-                   ):
-        """
-        The reflection mechanism is triggered when writing to STM+ fails.
-        """
-        # Writing inference records
-        event = self._make_event("thought",
-                                 payload={"thought": thought, "action": action, "result": result},
-                                 agent=agent,
-                                 meta={
-                                       "goal": agent.mental_state.get("goal", {}),
-                                       "strategy": getattr(agent, "current_strategy", "unknown"),
-                                      },
-                                 )
-        
-        self.memory.write_event(event)
-        
-        # Successful experience store
-        if "error" not in result:
-            agent.mental_state["rew"]["last"] = result.get("reward", 1)
-            agent.mental_state["emo"]["state"] = "engaged"
-            
-            self.memory.write_event(
-                self._make_event(
-                    "success_case",
-                    payload={"summary": f"{thought} ⇒ {result}"},
-                    agent=agent,
-                )
-            )
-            return        
-
-        # Check for errors, add reflections (reflections should clearly state what was reflected on/what failed/what was attempted to fix)
-        agent.mental_state["emo"]["state"] = "frustrated"
-        agent.mental_state["wm"]["last_error"] = result.get("error")
-        agent.mental_state["rew"]["last"] = result.get("reward", -1)
-
-        for refl in self._generate_layered_reflection(agent, action, result):
-            json_ref = refl.to_json()
-            if self.filter_fn and not self.filter_fn(json_ref):
-                continue
-
-            # memory
-            self.memory.write_event(
-                self._make_event("reflection", payload=json_ref, agent=agent)
-            )
-
-            # shared pool
-            self.reflections.add(
-                level=refl.level,
-                content=refl.suggestion,
-                meta={
-                    "goal": refl.goal,
-                    "task_type": refl.task_type,
-                    "fail_root": refl.fail_root,
-                    "agent_id": getattr(agent, "agent_id", "agent-1"),
-                    "timestamp": datetime.now().isoformat(),
-                },
-            )
-
-            # semantic retriever
-            self.retriever.add(text=refl.suggestion, payload=json_ref)
-
-            # inject into reasoner
-            if hasattr(agent.reasoner, "injected_reflections"):
-                agent.reasoner.injected_reflections.append(
-                    f"[{refl.level}] {refl.suggestion}"
-                )
-            
-    # ------------------------------------------------------------------ #
-    #                       Long-Term Learning                       
-    # ------------------------------------------------------------------ #
-    def long_term(self, agent):
-        """
-        Perform derivation after every N events: extract knowledge from the episodic (e.g., behavior patterns, summaries, triples)
-        """
-        episodic_items = [itm for itm in self.memory.ltm if itm.mtype == "episodic"]
-
-        if len(episodic_items) and len(episodic_items) % 50 == 0:
-            summary = self._derive_semantic_summary(episodic_items)
-            self.memory.write_event(
-                self._make_event(
-                    "summary",
-                    payload={"text": summary},
-                    agent=agent,
-                    meta={"note": "auto-derived every 50 events"},
-                )
-            )
-
-    # --- Internal Helper ---
     @staticmethod
     def _upsert_graph(triples: Dict[str, Any]):
         driver = GraphDatabase.driver(NEO4J_URI, auth=(NEO4J_USER, NEO4J_PASSWORD))
@@ -408,14 +287,213 @@ class MultiTierLearning:
                 lines.append(f"[Unparsed memory item] {item.content}")
         return "\n".join(lines) or "No significant semantic info."
 
-# ===================================================================
-# ...
-# ===================================================================
+    # ---------- Immediate Learning ----------
+    def immediate(self, agent, observation: str) -> None:
+        evt = self._make_event(mtype="observation",
+                               content=observation,
+                               agent=agent,
+                               context="perception")
+        self.memory.write_event(evt)
 
-# ========== ... ==========
+    # ---------- Short-Term Learning ----------
+    def short_term(
+        self,
+        agent,
+        thought: str,
+        action: Dict[str, Any],
+        result: Dict[str, Any],
+    ) -> None:
+        # 1) write episodic trace
+        trace_txt = (
+            f"[THOUGHT] {thought}\n[ACTION] {json.dumps(action, ensure_ascii=False)}\n"
+            f"[RESULT] {json.dumps(result, ensure_ascii=False)}"
+        )
+        self.memory.write_event(
+            self._make_event(mtype="episodic", content=trace_txt, agent=agent, context="reasoning")
+        )
+        self._sum_ctr += 1
 
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ---- 
+        # 2) skip reflections if no error
+        if "error" not in result:
+            return
+
+        # 3) cadence gate
+        self._refl_ctr += 1
+        if self._refl_ctr % self.reflect_every != 0:
+            return
+
+        # 4) generate layered reflections
+        for refl in self._generate_layered_reflections(agent, action, result):
+            rjson = refl.to_json()
+            if self.filter_fn and not self.filter_fn(rjson):
+                continue
+
+            # a) memory & pools
+            self.memory.write_event(
+                self._make_event(
+                    mtype="reflection",
+                    content=json.dumps(rjson, ensure_ascii=False),
+                    agent=agent,
+                    context="reflection",
+                )
+            )
+            self.reflections.add(level=refl.level, content=refl.suggestion, meta=rjson)
+            self.retriever.add(text=refl.suggestion, payload=rjson)
+
+            # b) prompt injection
+            if hasattr(agent.reasoner, "injected_reflections"):
+                agent.reasoner.injected_reflections.append(f"[{refl.level.upper()}] {refl.suggestion}")
+
+            # c) **NEW** – adapt meta‑strategy
+            self._adapt_strategy_from_reflection(agent, refl)
+
+    # ---------- Long-Term Learning ----------
+    def long_term(self,
+                  agent,
+                  *,
+                  task_completed: bool = False
+                  ) -> None:
+        if task_completed and hasattr(agent, "task_id"):
+            try:
+                self.memory.complete_task(agent.task_id, summarize=False)
+            except Exception as exc:
+                print(f"[Warning] long_term completion failed: {exc}")
+            return  # full lifecycle handled by MemoryModule
+
+        if self._sum_ctr < self.summarise_every:
+            return
+        self._sum_ctr = 0
+
+        episodic_texts: List[str] = []
+        hits = self.memory.stm.query("episodic", k=self.summarise_every) if self.memory else []
+        for h in hits:
+            episodic_texts.append(h["text"])
+        if not episodic_texts:
+            return
+
+        summary_prompt = (
+            "You are an assistant compressing agent experience.\n"
+            "Given the recent reasoning traces, extract key lessons as bullet points.\n\n" + "\n".join(episodic_texts)
+        )
+        summary = agent.llm.predict(summary_prompt).strip()
+        self.memory.write_event(
+            self._make_event(mtype="summary",
+                             content=summary,
+                             agent=agent,
+                             context="summary")
+        )
+
+        try:
+            self.memory.learning.add_summary(agent.task_id, summary)
+        except Exception as exc:
+            print(f"[Warning] LongTermLearningMemory.add_summary failed: {exc}")
+
+# ===================================================================
+#                             CLASS: MultiTierLearningV2
+# ===================================================================
+class MultiTierLearningV2(LearningStrategy):
+    def __init__(self,
+                 memory: MemoryModule,
+                 reflections: ReflectionPool,
+                 retriever: SemanticRetriever,
+                 *,
+                 reflect_every: int = 1,
+                 summarise_every: int = 50):
+        self.memory = memory
+        self.reflections = reflections
+        self.retriever = retriever
+        self.reflect_every = reflect_every
+        self.summarise_every = summarise_every
+
+        self._embedder = SentenceTransformer("all-MiniLM-L6-v2")
+        self._refl_ctr = 0
+        self._sum_ctr = 0
+
+    @staticmethod
+    def _now_ts() -> float:
+        return datetime.now(timezone.utc).timestamp()
+
+    def immediate(self, agent, observation: str):
+        record = EventRecord(
+            task_id=agent.task_id,
+            agent_id=agent.agent_id,
+            type="observation",
+            content=observation,
+            context="perception",
+            ts=self._now_ts(),
+        )
+        self.memory.write_event(record.model_dump())
+
+    def short_term(self, agent, thought: str, action: Dict[str, Any], result: Dict[str, Any]):
+        trace_txt = (
+            f"[THOUGHT] {thought}\n[ACTION] {action}\n[RESULT] {result}"
+        )
+
+        record = EventRecord(
+            task_id=agent.task_id,
+            agent_id=agent.agent_id,
+            type="episodic",
+            content=trace_txt,
+            context="reasoning",
+            ts=self._now_ts(),
+        )
+        self.memory.write_event(record.model_dump())
+
+        self._sum_ctr += 1
+
+        # Reflection on error
+        if "error" in result:
+            self._refl_ctr += 1
+            if self._refl_ctr % self.reflect_every == 0:
+                reflection = {
+                    "level": "action",
+                    "content": f"Failed action: {action} | error: {result.get('error')}",
+                }
+                record = EventRecord(
+                    task_id=agent.task_id,
+                    agent_id=agent.agent_id,
+                    type="reflection",
+                    content=reflection["content"],
+                    context="reflection",
+                    ts=self._now_ts(),
+                )
+                self.memory.write_event(record.model_dump())
+
+                self.reflections.add("action", reflection["content"], meta={})
+
+    def long_term(self, agent, *, task_completed: bool = False):
+        if task_completed:
+            try:
+                self.memory.complete_task(agent.task_id, summarize=True)
+            except Exception as exc:
+                print(f"[Warning] long_term complete_task failed: {exc}")
+
+        if self._sum_ctr < self.summarise_every:
+            return
+
+        self._sum_ctr = 0
+
+        hits = self.memory.retrieve_semantic("episodic", top_k=self.summarise_every)
+        summary_texts = "\n".join(hits)
+
+        prompt = (
+            "You are a reflection agent. Summarize key lessons from the following traces:\n" + summary_texts
+        )
+
+        summary = agent.llm.predict(prompt).strip()
+
+        record = EventRecord(
+            task_id=agent.task_id,
+            agent_id=agent.agent_id,
+            type="summary",
+            content=summary,
+            context="summary",
+            ts=self._now_ts(),
+        )
+        self.memory.write_event(record.dict())
+
+        try:
+            self.memory.learning.add_summary(agent.task_id, summary)
+        except Exception as exc:
+            print(f"[Warning] learning.add_summary failed: {exc}")
+

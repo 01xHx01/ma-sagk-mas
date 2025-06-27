@@ -1,34 +1,21 @@
-import asyncio
-from teams.team_factory import AutoGenTeamBuilder
-from autogen_agentchat.conditions import MaxMessageTermination
-from autogen_core import CancellationToken
+from agents.general_agent import GeneralAgent
 
-async def main() -> None:
-    print("Starting main()...")
-    task = "which parts does robot contain in the Database?"
-    print(f"\n TASK : {task}")
-    
-    team = AutoGenTeamBuilder.build_team(
-        [    
-            {"name": "Graphie", "role": "graph-analyst"},
-            {"name": "Planner", "role": "general", "model": "gpt-4o"},
-        ],
-        task=task
-    )
+agent = GeneralAgent(name="demo-agent")
 
-    result = await team.run(task=task)
+graph = agent.define_graph().compile()
 
-    # final_answer = result.messages[-1].content if result.messages else "<no message>"
+input_data = {
+    "category": "user_input",
+    "text": "I want to plan a trip to Hangzhou this weekend. Can you help?",
+    "goal": "plan a weekend trip to Hangzhou",
+    "toolkit": {
+        "search_tool": lambda q: f"Searching: {q}",
+        "weather_tool": lambda loc: f"Weather in {loc} is sunny"
+    },
+    "continue": True
+}
 
-    print(f" TEAM : {result}")
+result = graph.invoke(input_data)
 
-def _run():
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        asyncio.run(main())
-    else:
-        loop.create_task(main())
-             
-if __name__ == "__main__":
-    _run()
+print("Final output state:")
+print(result)

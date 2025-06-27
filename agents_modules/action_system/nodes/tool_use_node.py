@@ -18,7 +18,7 @@ def tool_use_node(toolkit, memory, world_model, step, tool_requests):
             })
 
             # Update memory
-            memory.append_scratchpad(f"[ToolUseNode] {tool_name}({params}) → {result}")
+            memory.add_scratchpad(f"[ToolUseNode] {tool_name}({params}) → {result}")
             memory.write_event({
                 "type": "tool_use",
                 "tool": tool_name,

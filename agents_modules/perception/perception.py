@@ -6,6 +6,8 @@
 import os
 import json
 import time
+import threading
+import tkinter as tk
 from dotenv import load_dotenv
 
 # ========== Third-Party Packages ==========
@@ -22,6 +24,8 @@ from agents_modules.memory.memory_item import MemoryItem
 # ===================================================================
 #                             Environment & default constants
 # ===================================================================
+SCHEMA_PATH = "perception_schema_config.json"
+
 # Loading environment variables
 load_dotenv()
 
@@ -53,18 +57,25 @@ class PerceptionModule:
             name: str = "perception",
             model_name: str = "gpt-4o",
             temperature: float = 0.2,
-            schema_config_path: Optional[str] = None
+            schema_config_path: str = SCHEMA_PATH,
+            launch_gui: bool = True,
+            agent=None
     ):
         self.name = name
         self.model_name = model_name
         self.temperature = temperature
+        self.agent = agent
 
         # OpenAI + Instructor client
         self.client = instructor.patch(OpenAI(api_key=OPENAI_API_KEY))
 
-        # Support dynamic schema loading (json format)
+        # Support dynamic schema loading (JSON format)
         self.schema_config = self._load_schema_config(schema_config_path)
         self.graph = self._build_graph()
+
+        # GUI
+        if launch_gui:
+            threading.Thread(target=self._launch_gui, daemon=True).start()
 
     @staticmethod
     def _load_schema_config(
@@ -119,10 +130,30 @@ class PerceptionModule:
                 mapped[parts[0]] = val
 
             # importance override
-            if "importance" in field_map[key]:
-                mapped["meta"]["importance"] = field_map[key]["importance"]
+            field_def = field_map.get(key)
+            print(json.dumps(field_def, indent=2))
+            if isinstance(field_def, dict) and "importance" in field_def:
+                mapped["meta"]["importance"] = field_def["importance"]
+                print(field_def["importance"])
 
         return MemoryItem(**mapped)
+
+    def _launch_gui(self):
+        if getattr(self, "_gui_launched", False):
+            return
+        from .perception_gui import PerceptionGUI
+        root = tk.Tk()
+        gui = PerceptionGUI(self,root)
+        gui.percept = lambda input_data: self.__call__(input_data)
+        gui.run_agent_callback = self._run_agent_from_gui
+        root.mainloop()
+
+    def _run_agent_from_gui(self, input_text: str):
+        if not self.agent:
+            print("[PerceptionModule] No agent graph attached.")
+            return {"error": "No agent graph"}
+        input_data = {"input": input_text}
+        return self.agent.invoke(input_data)
 
     def _build_graph(self):
         builder = StateGraph(dict)
@@ -157,8 +188,8 @@ class PerceptionModule:
             field_map = schema_obj["fields"]
 
             def make_processor(
-                    schema_model,
-                    field_map,
+                    schema_model=schema_model,
+                    field_map=field_map,
                     schema = cat,
             ):
                 def processor(
@@ -213,9 +244,20 @@ class PerceptionModule:
         
         return builder.compile()
 
-    def __call__(self, raw_input: str | Dict[str, Any]) -> Dict[str, Any]:
+    def __call__(
+            self,
+            raw_input: str | Dict[str, Any],
+            agent=None
+    ) -> Dict[str, Any]:
         if isinstance(raw_input, str):
             state = {"input": raw_input}
         else:
             state = raw_input
+
+        result = self.graph.invoke(state)
+        if agent and "events" in result:
+            for event in result["events"]:
+                event.task_id = getattr(agent, "task_id", "unknown_task")
+                if hasattr(agent, "memory"):
+                    agent.memory.write_event(event)
         return self.graph.invoke(state)

@@ -1,6 +1,14 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
+import numpy as np
 from typing import Dict, List
+
+# ========== Third-Party Packages ==========
+import faiss
 from sentence_transformers import SentenceTransformer
-import faiss, numpy as np
 
 class SemanticRetriever:
     def __init__(self, dim=384):
@@ -27,15 +35,3 @@ class ReflectionPool:
     def retrieve(self, query: str, k=3):
         # TODO: semantic search; now returns the latest sibling
         return [r for r in self.pool if query in r["content"]][:k]
-
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----  

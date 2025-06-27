@@ -29,7 +29,7 @@ from .constants import (LOG_DIR,
                         NEO4J_PASSWORD,
                         SCENARIO_MEMORY_DEFAULT_CFG,
                         )
-from .memory_item import EventRecord
+from .event_record import EventRecord
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

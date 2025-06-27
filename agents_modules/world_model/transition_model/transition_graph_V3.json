@@ -1,0 +1,96 @@
+{
+  "version": "v3.0",
+  "graph": {
+    "directed": true,
+    "multigraph": false,
+    "graph": {},
+    "nodes": [
+      {
+        "id": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+      },
+      {
+        "id": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      },
+      {
+        "id": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+      },
+      {
+        "id": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676"
+      }
+    ],
+    "links": [
+      {
+        "action": "start_work",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.9,
+          "reward": 5.0
+        },
+        "source": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b",
+        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      },
+      {
+        "action": "pause",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.75,
+          "reward": -2.0
+        },
+        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
+        "target": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+      },
+      {
+        "action": "stop",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.95,
+          "reward": 2.0
+        },
+        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
+        "target": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+      },
+      {
+        "action": "error_detected",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.6,
+          "reward": -5.0
+        },
+        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
+        "target": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676"
+      },
+      {
+        "action": "resume",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.85,
+          "reward": 3.0
+        },
+        "source": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406",
+        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+      },
+      {
+        "action": "reset",
+        "metadata": {
+          "timestamp": "2025-06-24T19:07:39.111692+00:00",
+          "version": "v3.0",
+          "probability": 0.7,
+          "reward": 1.0
+        },
+        "source": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676",
+        "target": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+      }
+    ]
+  },
+  "state_id_map": {
+    "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"idle\"}}",
+    "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"working\"}}",
+    "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"paused\"}}",
+    "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"error\"}}"
+  }
+}

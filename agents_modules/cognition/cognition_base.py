@@ -1,16 +1,19 @@
-"""
-Cognition module base class for LLM‑driven agents.
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
 
-* Uses **LangChain** for model wrappers.
-* Integrates **DSPy** to allow pluggable thinking strategies.
-* Provides hooks for **LangGraph** graph‑style workflows.
-* Validates I/O with **Guardrails AI**.
-* All public methods are wrapped with **Langfuse @observe** to enable observability.
-* Interfaces left for Memory, World Model and Action System — these are injected objects.
-"""
+# ========== Standard Library ==========
 from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, List
+
+# ========== Third-Party Packages ==========
+from langchain.chat_models import ChatOpenAI, ChatAnthropic
+from langchain.llms.base import BaseLLM
+
+# ===================================================================
+#                              UTILS & TYPES
+# ===================================================================
 
 # ========== Abstract Strategy Interface ==========
 class LearningStrategy(ABC):
@@ -77,13 +80,14 @@ class DefaultLifecycle(LifecycleManager):
         return {"observation": obs, "thought": thought,
                 "action": action, "result": result}
     
-# ========== Cognition Module Base Class ==========
-from langchain.chat_models import ChatOpenAI, ChatAnthropic
-from langchain.llms.base import BaseLLM
-
+# ===================================================================
+#                             CLASS: CognitionModule
+# ===================================================================
 class CognitionModule(ABC):
     """Pluggable cognition core supporting arbitrary reasoning/learning/planning."""
-
+    # ------------------------------------------------------------------ #
+    #                       Constructor
+    # ------------------------------------------------------------------ #
     def __init__(
         self,
         reasoner: ReasoningStrategy | None = None,
@@ -208,7 +212,7 @@ class CognitionModule(ABC):
 
     def update_state(self, obs, thought, action, result):
         if self.memory:
-            self.mental_state["mem"] = self.memory.get_state()
+            self.mental_state["mem"] = {}
         if isinstance(result, dict):
             self.mental_state["rew"]["last"] = result.get("reward", 0)
             self.mental_state["emo"]["state"] = "frustrated" if "error" in result else "engaged"
@@ -225,15 +229,3 @@ class CognitionModule(ABC):
         elif name.startswith("claude"):
             return ChatAnthropic(model_name=name, temperature=temperature)
         raise ValueError(f"Unsupported LLM model: {name}")
-
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----        

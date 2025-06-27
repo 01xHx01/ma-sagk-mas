@@ -15,7 +15,7 @@ from langchain_core.documents import Document
 
 # ========== Internal Application Modules ==========
 from .constants import SEMANTICS_MEMORY_DEFAULT_CFG, LOG_DIR
-from .memory_item import EventRecord
+from .event_record import EventRecord
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

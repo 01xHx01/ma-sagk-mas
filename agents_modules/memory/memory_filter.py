@@ -11,45 +11,42 @@
 # ===================================================================
 
 # ========== Standard Library ==========
+from typing import Union
 
 # ========== Third-Party Packages ==========
 
 # ========== Internal Application Modules ==========
+from .memory_item import MemoryItem
 
 # ===================================================================
-#                             ENVIRONMENT & INITIALIZATION
+#                             CLASS: MemoryFilter
 # ===================================================================
-
-# ===================================================================
-#                             UTILS & TYPES
-# ===================================================================
-
-# ===================================================================
-#                             CLASS: ClassName
-# ===================================================================
-
+class MemoryFilter:
     # ------------------------------------------------------------------ #
     #                       Constructor
     # ------------------------------------------------------------------ #
+    def __init__(self,
+                 quality_threshold: float = 0.6,
+                 privacy_threshold: float = 0.6,
+                 value_threshold: float = 0.6,
+                 sensitive_keywords: list[str] = None):
+        self.quality_threshold = quality_threshold
+        self.privacy_threshold = privacy_threshold
+        self.value_threshold = value_threshold
+        self.sensitive_keywords = sensitive_keywords or [
+            "secret", "token", "passwd", "confidential", "auth"
+        ]
 
-    # ------------------------------------------------------------------ #
-    #                       Public API Methods
-    # ------------------------------------------------------------------ #
+    def filter(self, item: MemoryItem) -> bool:
+        if self._is_sensitive(item.content):
+            item.privacy_score = 0.0
 
-    # ------------------------------------------------------------------ #
-    #                       Internal Methods
-    # ------------------------------------------------------------------ #
+        return (
+            item.quality_score >= self.quality_threshold and
+            item.privacy_score >= self.privacy_threshold and
+            item.value_score >= self.value_threshold
+        )
 
-    # ---------- ... ----------
-
-        # ~~~~~~ ... ~~~~~~
-
-        # >>>>>> ... <<<<<<
-
-    # ------------------------------------------------------------------ #
-    #                       Utility Methods / Static Helpers
-    # ------------------------------------------------------------------ #
-
-# ===================================================================
-#                             MAIN
-# ===================================================================
+    def _is_sensitive(self, text: str) -> bool:
+        lowered = text.lower()
+        return any(k in lowered for k in self.sensitive_keywords)

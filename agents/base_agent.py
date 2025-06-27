@@ -28,8 +28,8 @@ class BaseAgent(ABC):
         self.world_model = world_model
         self.action_system = action_system
         self.mental_state = {
-            "mem": {},
-            "wm": {},
+            "mem": self.memory.stm,
+            "wm": self.world_model,
             "emo": {},
             "goal": {},
             "rew": {}
