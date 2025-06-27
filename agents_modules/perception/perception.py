@@ -1,16 +1,27 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
 import os
 import json
-from typing import Any, Dict, Literal, Optional
-from pydantic import BaseModel, Field, create_model
-from instructor import from_openai, patch
-from openai import OpenAI
-from langgraph.graph import END, START, StateGraph
-from langchain_community.chat_models import ChatOpenAI
-from langfuse.callback import CallbackHandler
-from langfuse.decorators import observe
+import time
 from dotenv import load_dotenv
 
-# ========== Initial Setup ==========
+# ========== Third-Party Packages ==========
+import instructor
+from typing import Any, Dict, Literal, Optional
+from pydantic import BaseModel, Field, create_model
+from instructor import patch
+from openai import OpenAI
+from langgraph.graph import END, START, StateGraph
+
+# ========== Internal Application Modules ==========
+from agents_modules.memory.memory_item import MemoryItem
+
+# ===================================================================
+#                             Environment & default constants
+# ===================================================================
 # Loading environment variables
 load_dotenv()
 
@@ -21,6 +32,9 @@ LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY")
 LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY")
 LANGFUSE_HOST = os.getenv("LANGFUSE_HOST")
 
+# ===================================================================
+#                              UTILS & TYPES
+# ===================================================================
 class InputType(BaseModel):
     category: Literal[
         "self_state", "env_change", "agent_msg",
@@ -34,22 +48,28 @@ class DefaultSchema(BaseModel):
 
 # ========== Perception Module Class ==========
 class PerceptionModule:
-    def __init__(self, name: str = "perception",
-                 model_name: str = "gpt-4o",
-                 temperature: float = 0.2,
-                 schema_config_path: Optional[str] = None):
+    def __init__(
+            self,
+            name: str = "perception",
+            model_name: str = "gpt-4o",
+            temperature: float = 0.2,
+            schema_config_path: Optional[str] = None
+    ):
         self.name = name
         self.model_name = model_name
         self.temperature = temperature
 
         # OpenAI + Instructor client
-        self.client = from_openai(OpenAI(api_key=OPENAI_API_KEY))
+        self.client = instructor.patch(OpenAI(api_key=OPENAI_API_KEY))
 
         # Support dynamic schema loading (json format)
         self.schema_config = self._load_schema_config(schema_config_path)
         self.graph = self._build_graph()
-        
-    def _load_schema_config(self, path: Optional[str]) -> Dict[str, BaseModel]:
+
+    @staticmethod
+    def _load_schema_config(
+            path: Optional[str]
+    ) -> Dict[str, BaseModel]:
         if not path or not os.path.exists(path):
             return {}
 
@@ -57,18 +77,57 @@ class PerceptionModule:
             raw_config = json.load(f)
 
         schemas = {}
-        for name, fields in raw_config["schema_config"].items():
-            annotations = {k: (eval(v["type"]), Field(..., description=v["desc"]))
-                           for k, v in fields.items()}
-            model = create_model(name, **annotations)
-            schemas[name] = model
+        for name, entry in raw_config["schema_config"].items():
+            field_defs = entry["fields"]
+            annotations = {
+                fname: (
+                    eval(fdef["type"]),
+                    Field(..., description=fdef.get("desc", ""))
+                )
+                for fname, fdef in field_defs.items()
+            }
+            model = create_model(name.capitalize() + "Schema", **annotations)
+            schemas[name] = {"model": model, "fields": field_defs}
+
         return schemas
-    
+
+    @staticmethod
+    def _map_to_memory_item(
+            parsed: dict,
+            field_map: dict,
+            category: str,
+            agent_id: str = "agent_default"
+    ) -> MemoryItem:
+        mapped = {
+            "task_id": "task_unknown",
+            "agent_id": agent_id,
+            "type": category,
+            "content": "",
+            "meta": {},
+            "args": {},
+            "tool": None,
+            "result": None,
+            "ts": time.time(),
+        }
+
+        for key, val in parsed.items():
+            mapping = field_map.get(key, {}).get("map_to", f"meta.{key}")
+            parts = mapping.split(".")
+            if parts[0] == "meta":
+                mapped["meta"][parts[1]] = val
+            else:
+                mapped[parts[0]] = val
+
+            # importance override
+            if "importance" in field_map[key]:
+                mapped["meta"]["importance"] = field_map[key]["importance"]
+
+        return MemoryItem(**mapped)
+
     def _build_graph(self):
         builder = StateGraph(dict)
         
         # LLM routers and processors
-        @observe(name="router")
         def router(state: Dict[str, Any]) -> Dict[str, Any]:
             raw_input = state.get("input", "")
             prompt = (
@@ -90,11 +149,21 @@ class PerceptionModule:
             "agent_msg", "ext_knowledge", "feedback"
         ]        
         for cat in categories:
-            schema_cls = self.schema_config.get(cat, DefaultSchema)
-            
-            @observe(name=f"process_{cat}")
-            def make_processor(schema=cat, schema_model=schema_cls):
-                def processor(state: Dict[str, Any]) -> Dict[str, Any]:
+            schema_obj = self.schema_config.get(
+                cat, {"model": DefaultSchema,
+                      "fields": {}}
+            )
+            schema_model = schema_obj["model"]
+            field_map = schema_obj["fields"]
+
+            def make_processor(
+                    schema_model,
+                    field_map,
+                    schema = cat,
+            ):
+                def processor(
+                        state: Dict[str, Any]
+                ) -> Dict[str, Any]:
                     raw = state.get("input", "")
                     prompt = (
                         f"You are the perception module of the agent. "
@@ -105,7 +174,12 @@ class PerceptionModule:
                         messages=[{"role": "user", "content": prompt}],
                         response_model=schema_model
                     )
-                    return {"processed": result.model_dump()}
+                    memory_item = self._map_to_memory_item(
+                        result.model_dump(),
+                        field_map,
+                        schema
+                    )
+                    return {"processed": memory_item}
                 return processor
 
             builder.add_node(cat, make_processor())
@@ -115,7 +189,8 @@ class PerceptionModule:
         
         # Merge nodes
         def merger(state: Dict[str, Any]) -> Dict[str, Any]:
-            return {"events": state.get("processed", [])}
+            processed = state.get("processed")
+            return {"events": [processed] if processed else []}
         
         builder.add_node("merger", merger)
 
@@ -144,14 +219,3 @@ class PerceptionModule:
         else:
             state = raw_input
         return self.graph.invoke(state)
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----  

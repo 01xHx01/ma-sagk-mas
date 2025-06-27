@@ -1,0 +1,8 @@
+{
+  "default": {
+    "cot": 2.0
+  },
+  "maintenance_issue": {
+    "cot": 1.0
+  }
+}
