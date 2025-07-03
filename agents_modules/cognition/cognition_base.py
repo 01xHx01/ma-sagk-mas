@@ -1,239 +1,297 @@
-"""
-Cognition module base class for LLM‑driven agents.
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
 
-* Uses **LangChain** for model wrappers.
-* Integrates **DSPy** to allow pluggable thinking strategies.
-* Provides hooks for **LangGraph** graph‑style workflows.
-* Validates I/O with **Guardrails AI**.
-* All public methods are wrapped with **Langfuse @observe** to enable observability.
-* Interfaces left for Memory, World Model and Action System — these are injected objects.
-"""
+# ========== Standard Library ==========
 from __future__ import annotations
-from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Optional, List, Tuple
+from copy import deepcopy
 
-# ========== Abstract Strategy Interface ==========
-class LearningStrategy(ABC):
-    @abstractmethod
-    def immediate(self, cognition: "CognitionModule", obs: str): ...
-    @abstractmethod
-    def short_term(self, cognition: "CognitionModule",
-                   thought: str, action: Dict[str, Any], result: Dict[str, Any]): ...
-    @abstractmethod
-    def long_term(self, cognition: "CognitionModule"): ...
+# ========== Third-Party Packages ==========
 
-class ReasoningStrategy(ABC):
-    @abstractmethod
-    def think(self, cognition: "CognitionModule",
-              observation: str, context: Dict[str, Any]) -> str: ...
-    @abstractmethod
-    def decide(self, cognition: "CognitionModule",
-               thought: str) -> Dict[str, Any]: ...
+# ========== Internal Application Modules ==========
+from agents_modules.cognition.reflection_pool import ReflectionPool, SemanticRetriever, ReflectionPolicy
+from agents_modules.cognition.learning import MultiTierLearning, MixedFewShotCache
+from agents_modules.cognition.reasoning_meta_strategy_controller import ReasoningStrategyMetaController
+from agents_modules.cognition.planning_meta_strategy_controller import PlanningStrategyController
+from agents_modules.cognition.planning import (
+    LeastToMostPlanner,
+    FewShotPlanner,
+    CoTDecompPlanner,
+    FastMinimalPlanner,
+)
+from agents_modules.cognition.reasoning import REASONER_FACTORY, build_reasoner
+from agents_modules.profiling import Profile
 
-class PlanningStrategy(ABC):
-    @abstractmethod
-    def plan(self, cognition: "CognitionModule", goal: str) -> List[Dict[str, Any]]: ...
+# ===================================================================
+#                             CLASS: CognitionModule
+# ===================================================================
+class CognitionBase:
+    def __init__(self, llm, profile: Optional[Any] = None):
+        self.profile, learning_cfg = self._parse_profile_and_learning(profile)
 
-class LifecycleManager(ABC):
-    @abstractmethod
-    def run_cycle(self, cognition: "CognitionModule",
-                  raw_input: str, context: Dict[str, Any]) -> Dict[str, Any]: ...
+        self.reflection_pool = ReflectionPool()
+        self.semantic_retriever = SemanticRetriever()
+        self.few_shot_manager = MixedFewShotCache()
 
-# ========== Default Strategy Instances ==========
-class DefaultLearning(LearningStrategy):
-    def immediate(self, cognition, obs): pass
-    def short_term(self, cognition, thought, action, result):
-        if cognition.memory:
-            cognition.memory.write_event({"thought": thought,
-                                      "action": action, "result": result})
-    def long_term(self, cognition): pass
-
-class CoTReasoner(ReasoningStrategy):
-    def think(self, cognition, observation, context):
-        prompt = f"Think step-by-step about: {observation}"
-        return cognition.llm.predict(prompt)
-    def decide(self, cognition, thought):
-        # Very naive demo
-        return {"type": "message", "content": thought.split("So the answer is")[-1].strip()}
-
-class LLMPlanner(PlanningStrategy):
-    def plan(self, cognition, goal):
-        return [{"task": goal, "method": "LLM-decompose"}]
-
-class DefaultLifecycle(LifecycleManager):
-    def run_cycle(self, cognition, raw_input, context):
-        obs = cognition.perceive(raw_input)
-        thought = cognition.reasoner.think(cognition, obs, context)
-        action = cognition.reasoner.decide(cognition, thought)
-        action = cognition.validate(action)
-        result = cognition.dispatch_action(action)
-        cognition.observe_result(result)
-        cognition.update_state(obs, thought, action, result)
-
-        cognition.learning.immediate(cognition, obs)
-        cognition.learning.short_term(cognition, thought, action, result)
-        cognition.learning.long_term(cognition)
-
-        return {"observation": obs, "thought": thought,
-                "action": action, "result": result}
-    
-# ========== Cognition Module Base Class ==========
-from langchain.chat_models import ChatOpenAI, ChatAnthropic
-from langchain.llms.base import BaseLLM
-
-class CognitionModule(ABC):
-    """Pluggable cognition core supporting arbitrary reasoning/learning/planning."""
-
-    def __init__(
-        self,
-        reasoner: ReasoningStrategy | None = None,
-        reasoner_map: Optional[Dict[str, ReasoningStrategy]] = None,
-        meta_strategy: Any = None,        
-        learning: LearningStrategy | None = None,
-        planner: PlanningStrategy | None = None,
-        lifecycle: LifecycleManager | None = None,
-        *,
-        profiling_module=None,
-        perception_module=None,
-        memory_module=None,
-        world_model=None,
-        action_system=None,
-        llm: Optional[BaseLLM] = None, # e.g. ChatOpenAI(model="gpt-4o")
-        llm_name: str = "gpt-4o",
-        llm_temperature: float = 0.1,
-    ):
-        self.llm = llm or self._init_llm(llm_name, llm_temperature)
-
-        # plug-in modules
-        self.profiling = profiling_module
-        self.perception = perception_module
-        self.memory = memory_module
-        self.world_model = world_model
-        self.action_system = action_system
-
-        # strategies (default fallback)
-        if reasoner and reasoner_map:
-            raise ValueError("Use either `reasoner` or `reasoner_map`, not both.")        
-        if reasoner_map:
-            self.reasoner_map = reasoner_map
-        elif reasoner:
-            self.reasoner_map = {"default": reasoner}
-        else:
-            self.reasoner_map = {"default": CoTReasoner()}
-    
-        self.current_reasoner_name: str = (
-            "default" if "default" in self.reasoner_map else next(iter(self.reasoner_map))
+        self.learning = MultiTierLearning(
+            reflections=self.reflection_pool,
+            retriever=self.semantic_retriever,
+            few_shot_manager=self.few_shot_manager,
+            **learning_cfg,
         )
-        self.reasoner: ReasoningStrategy = self.reasoner_map[self.current_reasoner_name]
-        self.learning = learning or DefaultLearning()
-        self.planner = planner or LLMPlanner()
-        self.lifecycle = lifecycle or DefaultLifecycle()
 
-        # mental state
-        self.mental_state: Dict[str, Any] = {
-            "mem": {}, "wm": {}, "emo": {}, "goal": {}, "rew": {}
+        planners = {
+            "least_to_most": LeastToMostPlanner(),
+            #"few_shot": FewShotPlanner(),
+            #"cot_decomp": CoTDecompPlanner(),
+            #"fast_minimal": FastMinimalPlanner(),
+        }
+        self.planner_controller = PlanningStrategyController(planners=planners)
+        self._last_planner: Optional[str] = None
+
+        self.reasoning_controller = ReasoningStrategyMetaController(
+            llm=llm,
+            reasoner_map={k: v for k, v in REASONER_FACTORY.items() if v is not None},
+        )
+        self._reasoner_cache: dict[str, Any] = {}
+        self._last_strategy: Optional[str] = None
+
+        self.reflection_policy = ReflectionPolicy(self.profile)
+
+        self.llm = llm
+
+    @staticmethod
+    def _parse_profile_and_learning(profile: Optional[Any]) -> Tuple[Profile, Dict[str, Any]]:
+        from agents_modules.profiling import (
+            BasicInfo,
+            PsychTraits,
+            CooperationStyle,
+            RiskTolerance,
+            CommunicationStyle,
+        )
+
+        learning_cfg: Dict[str, Any] = {}
+
+        if profile is None:
+            return Profile.default(), learning_cfg
+
+        if isinstance(profile, Profile):
+            return profile, learning_cfg
+
+        if isinstance(profile, dict):
+            p_dict = deepcopy(profile)
+            for k in ("reflect_every", "summarise_every"):
+                if k in p_dict:
+                    learning_cfg[k] = int(p_dict.pop(k))
+
+            basic_d = p_dict.pop("basic", None)
+            psych_d = p_dict.pop("psych", None)
+            relations_d = p_dict.pop("relations", None)
+
+            def _build_basic(d: Optional[Dict[str, Any]]) -> BasicInfo:
+                if d is None:
+                    return Profile.default().basic
+                return BasicInfo(**d)
+
+            def _build_psych(d: Optional[Dict[str, Any]]) -> PsychTraits:
+                if d is None:
+                    return Profile.default().psych
+                return PsychTraits(
+                    cooperation=CooperationStyle(d["cooperation"]),
+                    risk_tolerance=RiskTolerance(d["risk_tolerance"]),
+                    exploration_rate=float(d["exploration_rate"]),
+                    communication=CommunicationStyle(d["communication"]),
+                    privacy_keywords=d.get("privacy_keywords", []),
+                )
+
+            basic = _build_basic(basic_d)
+            psych = _build_psych(psych_d)
+            rels = relations_d or []
+
+            prof = Profile(basic=basic, psych=psych, relations=rels)
+
+            for k, v in p_dict.items():
+                if hasattr(prof, k):
+                    setattr(prof, k, v)
+            return prof, learning_cfg
+
+        return Profile.default(), learning_cfg
+
+    # =============================
+    # Planning API
+    # =============================
+    def plan(
+            self,
+            goal: str,
+            context: Dict[str, Any],
+            action_registry: dict = None
+    ) -> List[Dict[str, Any]]:
+        ctx_label = (
+            context.get("task_type")
+            or context.get("domain")
+            or context.get("project")
+            or "default"
+        )
+        self.planner_controller.current_context = ctx_label
+        planner_name = self.planner_controller.select_planner(ctx_label)
+        planner = (self.planner_controller.planners.get(planner_name)
+                   or self.planner_controller.planners["least_to_most"])
+        available_steps = list(action_registry.keys()) if action_registry else []
+        subtasks = planner.decompose(
+            goal=goal,
+            context=context,
+            llm=self.llm,
+            available_steps=available_steps
+        )
+        self._last_planner = planner_name
+        return subtasks
+
+    def get_available_planners(self):
+        return self.planner_controller.planners
+
+    # =============================
+    # Reasoning API
+    # =============================
+    def reason(
+            self,
+            observation: str,
+            ctx: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        self.reasoning_controller.on_observation(observation)
+        strategy_name = self.reasoning_controller.select()
+        self._last_strategy = strategy_name
+
+        if strategy_name not in self._reasoner_cache:
+            cls = self.reasoning_controller.reasoner_map.get(strategy_name) or self.reasoning_controller.reasoner_map["cot"]
+            self._reasoner_cache[strategy_name] = cls()
+        reasoner = self._reasoner_cache[strategy_name]
+
+        if "context_snips" not in ctx:
+            ctx["context_snips"] = self.semantic_retriever.search(observation, k=3) or []
+
+        # thought: str
+        thought = reasoner.think(observation, {"llm": self.llm, **ctx})
+        # decision: {"type": "message", "content": answer}
+        decision = reasoner.decide(thought, {"llm": self.llm, **ctx})
+
+        return {
+            "strategy": strategy_name,
+            "thought": thought,
+            "decision": decision
         }
 
-        
-    # ------------------------------------------------------------------ #
-    #                       public api                       
-    # ------------------------------------------------------------------ #
-    def run(self, raw_input: str, context: Dict[str, Any] | None = None):
-        return self.lifecycle.run_cycle(self, raw_input, context or {})
-
-    # delegate to planning strategy
-    def plan(self, goal: str): return self.planner.plan(self, goal)
-
-    # ------------------------------------------------------------------ #
-    #                         shared helpers                         
-    # ------------------------------------------------------------------ #
-    def register_reasoner(self, name: str, strategy: ReasoningStrategy):
-        """
-        Dynamically register a new inference engine at runtime, 
-        overwriting any inference engines with the same name.
-        """
-        self.reasoner_map[name] = strategy
-        
-    def switch_reasoner(
-        self,
-        name: Optional[str] = None,
-        *,
-        policy: Optional[callable] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> bool:
-        """
-        Switch internal reasoning strategy.
-        - `name`: explicitly specify the strategy name;
-        - `policy`: custom function (registry, context) -> str;
-        - If all of the above are empty and self.meta_strategy exists, use meta_strategy.choose(...)
-        Return True to indicate successful switching, False to keep the original strategy.
-        """
-        # Decide on the target name
-        target = None
-
-        if name is not None:
-            target = name
-        elif policy is not None:
-            try:
-                target = policy(self.reasoner_map, context or {})
-            except Exception:
-                target = None
-        elif hasattr(self, "meta_strategy") and self.meta_strategy:
-            try:
-                target = self.meta_strategy.choose(
-                    getattr(self, "mental_state", {}),
-                    context or {},
-                )
-            except Exception:
-                target = None
-
-        # 2) Execute the switch
-        if target and target in self.reasoner_map:
-            self.current_reasoner_name = target
-            self.reasoner = self.reasoner_map[target]
-            return True
-        return False
-
-    def perceive(self, raw_input: str) -> str:
-        return self.perception.process(raw_input) if self.perception else raw_input
-
-    def validate(self, action): return action   # Pluggable Guardrails
-
-    def dispatch_action(self, action: Dict[str, Any]):
-        return self.action_system.execute(action) if self.action_system else {"status": "noop"}
-
-    def observe_result(self, result):
-        if self.world_model:
-            self.mental_state["wm"] = self.world_model.update(result)
-
-    def update_state(self, obs, thought, action, result):
-        if self.memory:
-            self.mental_state["mem"] = self.memory.get_state()
-        if isinstance(result, dict):
-            self.mental_state["rew"]["last"] = result.get("reward", 0)
-            self.mental_state["emo"]["state"] = "frustrated" if "error" in result else "engaged"
-        if self.profiling:
-            self.mental_state["goal"] = self.profiling.current_goal()
-
-    # ------------------------------------------------------------------ #
-    #                   util               
-    # ------------------------------------------------------------------ #
     @staticmethod
-    def _init_llm(name, temperature):
-        if "gpt-" in name:
-            return ChatOpenAI(model_name=name, temperature=temperature)
-        elif name.startswith("claude"):
-            return ChatAnthropic(model_name=name, temperature=temperature)
-        raise ValueError(f"Unsupported LLM model: {name}")
+    def get_reasoner_factory():
+        return REASONER_FACTORY
 
-# ===================================================================
-# ...
-# ===================================================================
+    @staticmethod
+    def build_custom_reasoner(name: str, **kwargs):
+        return build_reasoner(name, **kwargs)
 
-# ========== ... ==========
+    # =============================
+    # Learning API
+    # =============================
+    def learn_immediate(self, obs: str, *, task_id: str, agent_id: str, update_few_shot: bool = True):
+        return self.learning.immediate(obs=obs, task_id=task_id, agent_id=agent_id, update_few_shot=update_few_shot)
 
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----        
+    def learn_short_term(
+            self,
+            thought: str,
+            action: Dict[str, Any],
+            result: Dict[str, Any],
+            *,
+            goal: str,
+            task_type: str,
+            strategy: str,
+            task_id: str,
+            agent_id: str,
+            used_reasoner_name: str
+    ):
+        return self.learning.short_term(
+            thought=thought,
+            action=action,
+            result=result,
+            goal=goal,
+            task_type=task_type,
+            strategy=strategy,
+            task_id=task_id,
+            agent_id=agent_id,
+            llm=self.llm,
+            meta_strategy_controller=self.reasoning_controller,
+            used_reasoner_name=used_reasoner_name,
+        )
+
+    def learn_long_term(self, episodes: List[str], *, task_id: str, agent_id: str):
+        return self.learning.long_term(episodes=episodes, task_id=task_id, agent_id=agent_id, llm=self.llm)
+
+    def learn_task_feedback(
+            self,
+            feedback: Dict[str, Any],
+            *,
+            task_id: str,
+            agent_id: str,
+            strategy: Optional[str] = None,
+            planner_name: Optional[str] = None
+    ):
+        mem_item = self.learning.task_feedback(feedback=feedback, task_id=task_id, agent_id=agent_id)
+
+        reward_r = self.reasoning_controller.compute_task_feedback_score(feedback)
+        self.reasoning_controller.on_result(strategy or self._last_strategy or "cot", reward_r)
+
+        if hasattr(self.planner_controller, "compute_task_feedback_score"):
+            reward_p = self.planner_controller.compute_task_feedback_score(feedback)
+            self.planner_controller.update_reward(planner_name or self._last_planner or "least_to_most", reward_p)
+        return mem_item
+
+    @staticmethod
+    def analyze_failure(*args, **kwargs):
+        return MultiTierLearning.analyze_failure_paths(*args, **kwargs)
+
+    def get_few_shot_examples(self):
+        return self.few_shot_manager.get_combined_cache()
+
+    # =============================
+    # Reflection & Retrieval API
+    # =============================
+    def add_reflection(
+            self,
+            level: str,
+            content: str,
+            meta: Dict[str, Any]
+    ):
+        self.reflection_pool.add(level, content, meta)
+        payload = {
+            "level": level,
+            "content": content,
+            "meta": meta,
+        }
+        self.semantic_retriever.add(content, payload)
+
+    def get_reflection(self, query: str, k: int = 3, meta_key: Optional[str] = None) -> List[Dict[str, Any]]:
+        return self.reflection_pool.retrieve(query=query, k=k, meta_key=meta_key)
+
+    def semantic_snippets(self, query: str, k: int = 3):
+        return self.semantic_retriever.search(query, k)
+
+    # =============================
+    # Meta-Controller Helpers
+    # =============================
+    def update_planner_reward(self, planner_name: str, reward: float):
+        self.planner_controller.update_reward(planner_name, reward)
+
+    def decay_reasoner_weights(self, factor: float = 0.99):
+        self.reasoning_controller.decay_weights(factor)
+
+    def feedback_reasoner_reflection(self, strategy: str, reflection_meta: Dict[str, Any], reward: float = 0.1):
+        self.reasoning_controller.feedback_from_reflection(strategy, reflection_meta, base_reward=reward)
+
+    def report_status(self) -> Dict[str, Any]:
+        return {
+            "planner": self.planner_controller.report() if hasattr(self.planner_controller, "report") else {},
+            "reasoner": self.reasoning_controller.report() if hasattr(self.reasoning_controller, "report") else {},
+            "learning": {
+                "few_shot_cache_size": len(self.few_shot_manager.get_combined_cache())
+            },
+            "reflection_pool": {"current_size": len(self.reflection_pool.pool)},
+        }

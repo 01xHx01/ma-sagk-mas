@@ -3,3 +3,7 @@
 __pycache__/
 .venv/
 .idea/
+/agents_modules/action_system.zip
+/agents_modules/cognition.zip
+/agents_modules/memory.zip
+/agents_modules/world_model.zip

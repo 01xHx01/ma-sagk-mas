@@ -1,288 +1,204 @@
-"""
-Three-layer memory module (perception-SM / short-term-STM / long-term-LTM)
-- Support semantic, situational, and program MemoryItem
-- Introduce gated scheduling: forget score s^fgt + retention score s^mem
-- Long-term memory is placed in the vector library (FAISS + SentenceTransformer) for semantic retrieval
-- Extensible derivative derivation (summary / triplets / skill distillation)
-- Read/save JSON configuration and persistence files for easy memory recovery after restart
-- λ/μ and other scoring coefficients, thresholds, and window lengths can be adjusted in config.json
-- Support JSON persistence (default) or SQLite (optional placeholder)
-- LTM vector index (FAISS) is serialized with text storage
-- Supports saving multiple named profiles in the same config.json
-- Agent can use its own LLM to automatically select or generate profiles based on context
-- Supports dynamic fine-tuning of hyperparameters such as λ/μ/threshold and persistence during runtime
-"""
-from __future__ import annotations
-import os
-from openai import OpenAI
-import json
-import time
-from collections import deque
-from typing import Any, Dict, List, Optional
-from dotenv import load_dotenv
-load_dotenv()
-API_KEY = os.getenv("OPENAI_API_KEY")
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
 
+# ========== Standard Library ==========
+from __future__ import annotations
+
+import json
+import os
+import logging
+import time
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+# ========== Third-Party Packages ==========
 from instructor import patch
 from pydantic import BaseModel, Field, ValidationError
 
-try: # preferred import since LangChain v0.3
+try:
     from langchain_openai import ChatOpenAI  # type: ignore
-except ImportError:  # fallback for older LangChain installs
+except ImportError:  # fallback for a community edition
     from langchain_community.chat_models import ChatOpenAI  # type: ignore
+from openai import OpenAI
 
-# ---- Internal Dependencies ----
-from .config import ConfigManager
+# ========== Internal Application Modules ==========
+from .gate_config_manager import GateConfigManager
+from config import (
+    ENV,
+    LOG_DIR,
+)
+
+OPENAI_API_KEY = ENV["OPENAI_API_KEY"]
 from .memory_item import MemoryItem
-from .semantic_memory import SemanticMemory
-from .scenario_memory import ScenarioMemory
 from .procedural_memory import ProceduralMemory
-from .constants import TYPE_PROCEDURE, TYPE_REFLECTION, TYPE_SCENARIO, TYPE_SEMANTICS
+from .scenario_memory import ScenarioMemory
+from .semantic_memory import SemanticMemory
+from .short_term_memory import ShortTermMemory
+from .working_memory import WorkingMemory
+from .long_term_learning_memory import LongTermLearningMemory
+from agents_modules.profiling import Profile
 
 # ===================================================================
-# Memory Module
+#                   Environment & default constants
 # ===================================================================
-class _MemoryTypeOutput(BaseModel):
-    category: str = Field(
-        description="memory type: semantics / scenario / procedure",
-        pattern="^(semantics|scenario|procedure)$"
-    )
+os.makedirs(LOG_DIR, exist_ok=True)
 
-class MemoryModule:
-    """
-    Multi-layer memory system
-    ├─ SM  : Sensory Memory         (perceptual buffer)
-    ├─ STM : Short-Term Memory      (working memory)
-    ├─ LTM : Long-Term Memory
-         ├─ semantic   (vector)
-         ├─ scenario   (graph)
-         └─ procedural (json)
-    """
+logging.basicConfig(
+    filename=os.path.join(LOG_DIR, "memory_base.log"),
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    force=True,
+)
+
+logger = logging.getLogger(__name__)
+# ===================================================================
+#                             UTILS
+# ===================================================================
+
+# ========== DecayPolicy ==========
+class DecayPolicy:
     def __init__(
-        self,
-        cfg_mgr: ConfigManager,        
-        persist_path: Optional[str] = None,
+            self,
+            exploration_rate: float = 0.5,
+            decay_interval: int = 100
     ):
-        # Read configuration
-        self.cfg_mgr = cfg_mgr
-        self.cfg = cfg_mgr.get_active()
+        self.counter = 0
+        self.decay_interval = int(decay_interval * (1.0 - exploration_rate))
 
-        # scoring params
-        self.lambdas = tuple(self.cfg["lambda"])
-        self.mus = tuple(self.cfg["mu"])
-        self.forget_thr = self.cfg["forget_threshold"]
+    def should_decay(self) -> bool:
+        self.counter += 1
+        return self.counter % self.decay_interval == 0
 
-        # Data structure and buffers
-        self.sm: deque[MemoryItem] = deque(maxlen=self.cfg["max_sm"])
-        self.stm: deque[MemoryItem] = deque(maxlen=self.cfg["max_stm"])
+# ========== _MemoryTypeOutput ==========
+class _MemoryTypeOutput(BaseModel):
+    """Structured LLM output used for event classification."""
+    category: str = Field(pattern="^(semantics|scenario|procedure)$")
 
-        # LTM stores
-        self.semantic = SemanticMemory(self.cfg["vector_model"],
-                                       self.cfg["embedding_db"])
+# ===================================================================
+#                             CLASS: MemoryModule
+# ===================================================================
+class MemoryModule:
+    def __init__(
+            self,
+            agent_id: str,
+            use_vectors: bool = False,
+            profile: Optional[Profile] = None
+    ) -> None:
+        self.agent_id = agent_id
+        self.profile = profile
+
+        self._gate_mgr = GateConfigManager()
+        self._hyper = self._gate_mgr.get_active()
+
+        self.stm = ShortTermMemory(
+            prefix=f"stm:{agent_id}",
+            use_vectors=use_vectors,
+            cfg=self._hyper
+        )
+        self.semantic = SemanticMemory()
         self.scenario = ScenarioMemory()
-        self.procedure = ProceduralMemory(self.cfg["procedure_db"])
+        self.procedure = ProceduralMemory()
+        self.learning = LongTermLearningMemory()
 
-        # LLM setup (for classification)
-        self.llm = ChatOpenAI(
-            model="gpt-4o-mini",
-            temperature=0,
-            api_key=API_KEY
-        )
-        self.raw_client = OpenAI(api_key=API_KEY)
-        self.structured_llm = patch(self.raw_client)
+        self._wm_pool: Dict[str, WorkingMemory] = {}
 
-        # Persistence location
-        self.persist_path = persist_path
+        self.llm = OpenAI(api_key=OPENAI_API_KEY)
+        self.structured_llm = patch(self.llm)
+
+        logger.info("MemoryModule initialized for agent: %s", agent_id)
 
     # ------------------------------------------------------------------ #
-    #                       Updater
+    #                      Working Memory & Dialogue
     # ------------------------------------------------------------------ #
+    def start_task(self, task_id: str) -> WorkingMemory:
+        if task_id not in self._wm_pool:
+            self._wm_pool[task_id] = WorkingMemory(agent_id=self.agent_id, session_id=task_id, stm=self.stm)
+        return self._wm_pool[task_id]
 
-    # ---- STM → LTM gated transfer/forget ----
-    def _gate_stm(self):
-        cand = self.stm.pop()
-        if cand.forget_score() >= self.forget_thr:
-            self.semantic.add(cand.content, {"mtype": cand.mtype})
-        else:
-            self.stm.appendleft(cand)
+    def add_dialogue(self, task_id: str, role: str, content: str):
+        wm = self.start_task(task_id)
+        wm.add_dialogue(role, content)
 
-    # ---- event routing ----
-    def _classify_event_with_llm(self, event: Dict[str, Any]) -> str:
-        """
-        Use structured LLM + instructor + OpenAI to classify memory type.
-        """
+    def add_scratch(self, task_id: str, content: str):
+        wm = self.start_task(task_id)
+        wm.add_scratchpad(content)
+
+    def add_perception(self, task_id: str, item: MemoryItem):
+        wm = self.start_task(task_id)
+        wm.add_perception_dialogue(item)
+
+    def complete_task(self, task_id: str) -> Tuple[List[MemoryItem], str]:
+        traj, formatted = self.stm.finalize_task(task_id)
+        wm = self._wm_pool.pop(task_id, None)
+        if wm:
+            wm.clear()
+        return traj, formatted
+
+    # ------------------------------------------------------------------ #
+    #                          STM & LTM Write
+    # ------------------------------------------------------------------ #
+    def add_to_stm(self, item: MemoryItem) -> int:
+        return self.stm.add(item)
+
+    def route_item_to_ltm(self, item: MemoryItem) -> None:
+        self.semantic.add(item)
+        self.scenario.add(item)
+        if item.type == "procedure":
+            self.procedure.add(item)
+        self.learning.add_reflection(item.task_id, item.content)
+
+    def drain_reflections(self, cond=None, max_items=100) -> List[MemoryItem]:
+        cond = cond or (lambda itm: itm.retain_score > itm.forget_score)
+        items = self.stm.gate_to_reflection_pool(cond)
+        for itm in items[:max_items]:
+            self.route_item_to_ltm(itm)
+        logger.info(f"Drained and routed {len(items[:max_items])} items to LTM.")
+        return items[:max_items]
+
+    # ------------------------------------------------------------------ #
+    #                            Query Interfaces
+    # ------------------------------------------------------------------ #
+    def query_semantic(self, query: str, top_k: int = 3) -> List[str]:
+        return [m["text"] for m in self.semantic.query(query, k=top_k)]
+
+    def query_scenario(self, query: str, context: str = "", top_k: int = 3) -> List[str]:
         try:
-            prompt = (
-                "You are a memory classification module. "
-                "Classify the following event into one of: semantic / scenario / procedure. "
-                "Return only one of: semantic, scenario, procedure.\n\n"
-                f"Event:\n{json.dumps(event, ensure_ascii=False, indent=2)}"
-            )
-
-            response: _MemoryTypeOutput = self.structured_llm.chat.completions.create(
-                model="gpt-4o",  # use gpt-4o or gpt-3.5-turbo
-                response_model=_MemoryTypeOutput,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ]
-            )
-            category = response.category.lower()
-            print(f"[LLM Classification] → {category}")
-            return category
-
-        except ValidationError as e:
-            print("[ValidationError]", e)
-        except Exception as e:
-            print("[LLM Classification Failure]", e)
-
-        return "semantic"
-
-    def _route_event_to_ltm(self,
-                            event: Dict[str, Any]
-                            ) -> None:
-        etype = event.get("type")
-        if etype == TYPE_REFLECTION:
-            # both semantic + scenario
-            txt = event["payload"]["suggestion"]
-            self.semantic.add(txt, {"level": event["payload"]["level"]})
-            self.scenario.add(event["payload"]["task_type"], txt)
-            return
-
-        # Use structured LLM to classify memory type
-        try:
-            classification = self._classify_event_with_llm(event)
-            if classification == TYPE_SEMANTICS:
-                content = event.get("content") or json.dumps(event, ensure_ascii=False)
-                self.semantic.add(content, {"mtype": etype or "event"})
-            elif classification == TYPE_SCENARIO:
-                context = event.get("context", etype or "default")
-                content = event.get("content") or json.dumps(event, ensure_ascii=False)
-                self.scenario.add(context,
-                                  content,
-                                  semantic_type="task")
-                print(f"successfully add to scenario.")
-            elif classification == TYPE_PROCEDURE:
-                record = {
-                    "tool": event.get("tool", ""),
-                    "args": event.get("args", {}),
-                    "result": event.get("result", ""),
-                    "ts": event.get("ts", time.time()),
-                }
-                self.procedure.add(record)
-                self.semantic.add(json.dumps(record, ensure_ascii=False),
-                                  {"mtype": TYPE_PROCEDURE})
-        except Exception as e:
-            print(f"[route fallback] Failed to classify, directly added to semantic memory: {e}")
-            self.semantic.add(json.dumps(event, ensure_ascii=False),
-                              {"mtype": etype or "event"})
-
-    # ------------------------------------------------------------------ #
-    #                       public api                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- write ----
-    def write_event(self,
-                    event: Dict[str, Any]):
-        item = MemoryItem(
-            "episodic",
-            json.dumps(event, ensure_ascii=False),
-            {"rel": 1.0},
-            layer="stm",
-            lambdas=self.lambdas,
-            mus=self.mus,
-        )
-        self.stm.appendleft(item)
-        if len(self.stm) == self.stm.maxlen:
-            self._gate_stm()
-
-        self._route_event_to_ltm(event)
-
-    def write_sensory(self, text: str, context: str):
-        self.semantic.add(text, {"source": "sensory"})
-        self.scenario.add(context, text)
-
-    # ---- retrieve ----
-    def retrieve_semantic(self,
-                          query: str,
-                          k: int = 3
-                          ) -> List[str]:
-        return [m["text"] for m in self.semantic.query(query, k)]
-
-    def retrieve_scenario(self,
-                          query: str,
-                          context: str = "",
-                          k: int = 3
-                          ) -> List[str]:
-        try:
-            res = self.scenario.query(query=query, context=context, semantic_type="task", k=k)
+            res = self.scenario.query(query=query, context=context, semantic_type="task", k=top_k)
             return res.get("context_chunks", []) if isinstance(res, dict) else []
-        except Exception as err:
-            print(f"[Scenario retrieval error] {err}")
+        except Exception as exc:
+            logger.warning("[Scenario retrieval error] %s", exc)
             return []
 
-    def retrieve_procedure(self,
-                           keyword: str,
-                           k: int = 5
-                           ) -> List[Dict[str, Any]]:
-        return self.procedure.query(keyword, k)
+    def query_procedure(self, keyword: str, top_k: int = 5) -> List[Dict[str, Any]]:
+        return self.procedure.query(keyword, k=top_k)
 
-    # ---- state ----
-    def get_state(self):
-        return {
-            "sm": len(self.sm),
-            "stm": len(self.stm),
-            "semantic_vectors": self.semantic.index.ntotal,
-            "procedure_records": len(self.procedure.records),
-        }
-    
-    # ---- dynamic reconfigure ----
-    def reconfigure(self,
-                    new_cfg: Dict[str, Any]
-                    ):
-        for k in ["lambda", "mu", "forget_threshold", "max_sm", "max_stm"]:
-            if k in new_cfg:
-                self.cfg[k] = new_cfg[k]
+    # ------------------------------------------------------------------ #
+    #                           Config & Lifecycle
+    # ------------------------------------------------------------------ #
+    def tune_hyper_params(
+            self,
+            lambda_vals=None,
+            mu_vals=None,
+            forget_thr=None
+    ) -> None:
+        if lambda_vals:
+            self._gate_mgr.update_param("lambda", list(lambda_vals))
+        if mu_vals:
+            self._gate_mgr.update_param("mu", list(mu_vals))
+        if forget_thr is not None:
+            self._gate_mgr.update_param("forget_threshold", forget_thr)
 
-        self.lambdas = tuple(self.cfg["lambda"])
-        self.mus = tuple(self.cfg["mu"])
-        self.forget_thr = self.cfg["forget_threshold"]
-        
-        self.sm = deque(list(self.sm), maxlen=self.cfg["max_sm"])
-        self.stm = deque(list(self.stm), maxlen=self.cfg["max_stm"])
+        self._hyper = self._gate_mgr.get_active()
+        self.stm.cfg = self._hyper
 
-    def adjust_param(self, key: str, value: Any):
-        self.cfg_mgr.update_param(key, value)
-        self.reconfigure(self.cfg_mgr.get_active())
-
-    # ---- cleanup ----
-    def close(self):
+    def save(self) -> None:
         self.semantic.flush()
+        self.procedure.save()
+        logger.info("MemoryModule saved all submodules.")
+
+    def close(self) -> None:
+        self.save()
         self.scenario.close()
-        self.procedure.save()
+        self.learning.close()
+        logger.info("MemoryModule closed for agent: %s", self.agent_id)
 
-    # ------------------------------------------------------------------ #
-    #                       Persistence                       
-    # ------------------------------------------------------------------ #  
-    def save(self):
-        # save semantic vectors
-        self.semantic.flush()
-        self.procedure.save()
-        # save STM/SM items json
-        if self.persist_path:
-            json.dump(
-                [it.to_json() for it in list(self.sm)+list(self.stm)],
-                open(self.persist_path, "w", encoding="utf-8"),
-                ensure_ascii=False,
-            )
-
-# ===================================================================
-# ...
-# ===================================================================
-
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----    

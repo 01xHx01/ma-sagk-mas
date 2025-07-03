@@ -1,12 +1,17 @@
 {
   "profiles": {
-    "default": {},
-    "aggressive": {
-      "forget_threshold": 0.3
+    "null": {
+      "lambda": [
+        0.75
+      ],
+      "forget_threshold": 0.7
     },
-    "conservative": {
-      "forget_threshold": 2.5
+    "null": {
+      "lambda": [
+        0.75
+      ],
+      "forget_threshold": 0.7
     }
   },
-  "active": "conservative"
+  "active": null
 }

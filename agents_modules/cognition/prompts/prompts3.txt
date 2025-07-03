@@ -1,0 +1,1 @@
+Explain in the simplest way possible, clearly and step by step: {input}

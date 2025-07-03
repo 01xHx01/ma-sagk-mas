@@ -1,7 +1,25 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
+
+# ========== Standard Library ==========
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from typing import List
 
+# ===================================================================
+#                             UTILS
+# ===================================================================
+
+# ========== BasicInfo ==========
+@dataclass
+class BasicInfo:
+    name: str
+    role: str
+    capabilities: List[str]
+    description: str
+
+# ========== PsychTraits ==========
 class CooperationStyle(str, Enum):
     COOPERATIVE = "cooperative"
     COMPETITIVE = "competitive"
@@ -19,24 +37,24 @@ class CommunicationStyle(str, Enum):
     FRIENDLY = "friendly"
 
 @dataclass
-class BasicInfo:
-    name: str
-    role: str
-    capabilities: List[str]
-    description: str
-
-@dataclass
 class PsychTraits:
     cooperation: CooperationStyle
     risk_tolerance: RiskTolerance
     exploration_rate: float
     communication: CommunicationStyle
+    privacy_keywords: List[str] = field(default_factory=lambda: [
+        "secret", "token", "passwd", "auth", "confidential"
+    ])
 
+# ========== SocialRelation ==========
 @dataclass
 class SocialRelation:
     target_agent_id: str
     relation: CooperationStyle
 
+# ===================================================================
+#                             CLASS: Profile
+# ===================================================================
 @dataclass
 class Profile:
     basic: BasicInfo
@@ -46,10 +64,18 @@ class Profile:
     def to_dict(self):
         return asdict(self)
 
-class PromptBuilder:
-    @staticmethod
-    def build_system_prompt(profile: Profile) -> str:
-        b, p = profile.basic, profile.psych
+    def get_memory_filter_params(self) -> dict:
+        q_th = 0.5 + self.psych.exploration_rate * 0.5
+        rt = self.psych.risk_tolerance
+        p_th = {"low": 0.9, "medium": 0.7, "high": 0.5}[rt.value]
+        return {
+            "quality_threshold": q_th,
+            "privacy_threshold": p_th,
+            "privacy_keywords": self.psych.privacy_keywords
+        }
+
+    def build_system_prompt(self) -> str:
+        b, p = self.basic, self.psych
         lines = [
             f"You are a {b.role}, with ID {b.name}.",
             f"Responsibilities: {', '.join(b.capabilities)}.",
@@ -58,14 +84,20 @@ class PromptBuilder:
             f"Description: {b.description}"
         ]
         return "\n".join(lines)
-# ===================================================================
-# ...
-# ===================================================================
 
-# ========== ... ==========
-
-    # ------------------------------------------------------------------ #
-    #                       ...                       
-    # ------------------------------------------------------------------ #
-    
-    # ---- ... ----     
+    @staticmethod
+    def default() -> "Profile":
+        return Profile(
+            basic=BasicInfo(
+                name="agent_default",
+                role="assistant",
+                capabilities=["observe", "reason", "act"],
+                description="Default system agent"
+            ),
+            psych=PsychTraits(
+                cooperation=CooperationStyle.COOPERATIVE,
+                risk_tolerance=RiskTolerance.MEDIUM,
+                exploration_rate=0.5,
+                communication=CommunicationStyle.FORMAL
+            )
+        )

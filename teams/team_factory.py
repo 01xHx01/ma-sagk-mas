@@ -8,7 +8,7 @@ from autogen_agentchat.conditions import MaxMessageTermination
 from autogen_agentchat.teams import RoundRobinGroupChat
 from autogen_ext.models.openai import OpenAIChatCompletionClient
 
-from agents.base import BaseAgent
+from agents.base_agent import BaseAgent
 from agents.graph_agent import GraphAgent
 from agents.llm_agent import LLMEmbeddedAgent
 from config import get_settings

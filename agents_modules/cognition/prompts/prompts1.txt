@@ -1,0 +1,1 @@
+You are a detail-oriented reasoning agent. Provide a careful, step-by-step answer to: {input}

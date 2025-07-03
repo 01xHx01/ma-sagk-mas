@@ -1,4 +1,4 @@
-from .base import BaseAgent
+from .base_agent import BaseAgent
 from agents_modules.profiling import Profile, PromptBuilder
 
 class ProfilingOnlyLLMAgent(BaseAgent):

@@ -1,4 +1,4 @@
-from .base import BaseAgent
+from .base_agent import BaseAgent
 
 class CoordinatorAgent(BaseAgent):
     def perceive(self, *args, **kwargs):
