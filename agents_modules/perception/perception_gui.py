@@ -21,14 +21,14 @@ import json
 from agents_modules.memory.memory_item import MemoryItem
 
 # ===================================================================
-#                             MAIN
+#                              UTILS & TYPES
 # ===================================================================
-# Load schema path if needed
-
-# Dummy function: send memory to downstream agent modules
 def dispatch_memory_item(memory_item: MemoryItem):
     print("[Agent Dispatch]", memory_item.to_summary_line())
 
+# ===================================================================
+#                             CLASS: PerceptionGUI
+# ===================================================================
 class PerceptionGUI:
     def __init__(self, percept, root):
         self.percept = percept
@@ -36,6 +36,7 @@ class PerceptionGUI:
         self.root.title("Perception Input GUI")
 
         self.mode_var = tk.StringVar(value="user_input")
+        self.priority_var = tk.StringVar(value="Medium")
         self.task_history = []  # Stores (task_id, summary, MemoryItem)
         self.current_task_id = None
 
@@ -46,30 +47,72 @@ class PerceptionGUI:
         self.build_interface()
 
     def build_interface(self):
-        ttk.Label(self.root, text="Select Input Type:").pack(pady=(10, 0))
+        ttk.Label(
+            self.root,
+            text="Select Input Type:"
+        ).pack(pady=(10, 0))
         modes = ["user_input", "feedback", "self_state", "tool_result"]
-        mode_menu = ttk.OptionMenu(self.root, self.mode_var, self.mode_var.get(), *modes)
+        mode_menu = ttk.OptionMenu(
+            self.root,
+            self.mode_var,
+            self.mode_var.get(),
+            *modes
+        )
         mode_menu.pack(pady=(0, 10))
 
-        ttk.Label(self.root, text="Enter your message:").pack()
+        ttk.Label(
+            self.root,
+            text="Select Priority:"
+        ).pack()
+        priority_menu = ttk.OptionMenu(
+            self.root,
+            self.priority_var,
+            self.priority_var.get(),
+            "High", "Medium", "Low"
+        )
+        priority_menu.pack(pady=(0, 10))
+
+        ttk.Label(
+            self.root,
+            text="Enter your message:"
+        ).pack()
         self.text_input.pack(padx=10)
 
         action_frame = ttk.Frame(self.root)
         action_frame.pack(pady=10)
 
-        new_task_btn = ttk.Button(action_frame, text="Start New Task", command=self.create_new_task)
+        new_task_btn = ttk.Button(
+            action_frame,
+            text="Start New Task",
+            command=self.create_new_task
+        )
         new_task_btn.grid(row=0, column=0, padx=5)
 
-        submit_btn = ttk.Button(action_frame, text="Submit", command=self.process_input)
+        submit_btn = ttk.Button(
+            action_frame,
+            text="Submit",
+            command=self.process_input
+        )
         submit_btn.grid(row=0, column=1, padx=5)
 
-        detail_btn = ttk.Button(action_frame, text="View Task Detail", command=self.show_task_detail)
+        detail_btn = ttk.Button(
+            action_frame,
+            text="View Task Detail",
+            command=self.show_task_detail
+        )
         detail_btn.grid(row=0, column=2, padx=5)
 
-        run_btn = ttk.Button(action_frame, text="Run Agent", command=self.run_agent_from_input)
+        run_btn = ttk.Button(
+            action_frame,
+            text="Run Agent",
+            command=self.run_agent_from_input
+        )
         run_btn.grid(row=0, column=3, padx=5)
 
-        ttk.Label(self.root, text="Task History:").pack()
+        ttk.Label(
+            self.root,
+            text="Task History:"
+        ).pack()
         self.task_table.heading("Task ID", text="Task ID")
         self.task_table.heading("Summary", text="Summary")
         self.task_table.pack(padx=10, pady=(0, 10))
@@ -89,21 +132,41 @@ class PerceptionGUI:
 
     def create_new_task(self):
         text = self.text_input.get("1.0", "end").strip()
+        priority = self.priority_var.get()
+
         if not text:
-            messagebox.showwarning("Empty Input", "Please enter task description before creating a task.")
+            messagebox.showwarning(
+                "Empty Input",
+                "Please enter task description before creating a task."
+            )
             return
+
         task_id = str(uuid.uuid4())
         self.current_task_id = task_id
+        percept_input ={
+            "input": text,
+            "priority": priority,
+        }
 
-        perception_result = self.percept({"input": text})
+        perception_result = self.percept(percept_input)
+        if "events" not in perception_result or not perception_result["events"]:
+            messagebox.showerror("Perception Error", "Perception module did not return any events.")
+            return
         memory_item = perception_result["events"][0]
         memory_item.task_id = task_id
 
         self.task_history.append((task_id, memory_item.content, memory_item))
-        self.task_table.insert("", "end", values=(task_id, memory_item.content))
+        self.task_table.insert(
+            "",
+            "end",
+            values=(task_id, memory_item.content)
+        )
 
         self.output.config(state="normal")
-        self.output.insert("end", f"[NEW TASK] [{datetime.datetime.now().isoformat()}] [{task_id}] {memory_item.to_summary_line()}\n")
+        self.output.insert(
+            "end",
+            f"[NEW TASK] [{datetime.datetime.now().isoformat()}] [{task_id}] {memory_item.to_summary_line()}\n"
+        )
         self.output.config(state="disabled")
         self.text_input.delete("1.0", "end")
 
@@ -123,6 +186,7 @@ class PerceptionGUI:
     def process_input(self):
         text = self.text_input.get("1.0", "end").strip()
         mode = self.mode_var.get()
+        priority = self.priority_var.get()
 
         if not text:
             return
@@ -131,9 +195,14 @@ class PerceptionGUI:
         if not task_id:
             return
 
-        perception_result = self.percept({"input": text})
+        perception_input = {
+            "input": text,
+            "priority": priority
+        }
+        perception_result = self.percept(perception_input)
         memory_item = perception_result["events"][0]
         memory_item.task_id = task_id
+        memory_item.meta["priority"] = priority
 
         # Update summary in task history if this is a feedback or update
         for i, (tid, summary, mem) in enumerate(self.task_history):
@@ -178,6 +247,3 @@ class PerceptionGUI:
                 text_area.insert("1.0", json.dumps(mem.model_dump(), indent=2))
                 text_area.config(state="disabled")
                 break
-
-
-

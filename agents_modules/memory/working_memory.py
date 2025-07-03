@@ -26,12 +26,12 @@ from langchain_core.runnables.config import RunnableConfig
 from langchain_community.chat_message_histories import RedisChatMessageHistory
 
 # ========== Internal Application Modules ==========
-from .constants import (LOG_DIR,
-                        WORKING_MEMORY_DEFAULT_CFG,
-                        REDIS_URL)
+from config import ENV, LOG_DIR, WORKING_MEMORY_DEFAULT_CFG
+REDIS_URL = ENV["REDIS_URL"]
+
+from .memory_item import MemoryItem
 from .short_term_memory import ShortTermMemory
-from .event_record import EventRecord
-from agents_modules.profiling import Profile, PromptBuilder
+from agents_modules.profiling import Profile
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -97,9 +97,11 @@ class WorkingMemory:
     # ------------------------------------------------------------------ #
 
     # ---------- IO ----------
-    def add_dialogue(self,
+    def add_dialogue(
+            self,
             role: str,
-            content: str):
+            content: str
+    ):
         """Add a user or assistant message to both short- and long-term memory."""
         role = role.lower()
         cls = self.cfg["ROLE_MAP"].get(role)
@@ -109,46 +111,37 @@ class WorkingMemory:
         msg_obj = cls(content)
         self.history.add_message(msg_obj)
 
-        event = EventRecord(
-                task_id=self.task_id,
-                agent_id=self.agent_id,
-                type="dialogue",
-                content=f"[{role}] {content}",
-                context="chat",
-                meta={"source": "wm_add"},
-            )
-        self.stm.add(event)
+        item = MemoryItem(
+            agent_id=self.agent_id,
+            task_id=self.task_id,
+            episodic_id=None,
+            type="dialogue",
+            content=f"[{role}] {content}",
+            context="chat",
+            ts=time.time(),
+            meta={"source": "wm_add"},
+        )
+        self.stm.add(item)
 
         logger.info(f"[WorkingMemory Add] Role: {role}, Content: {content}")
 
     def add_perception_dialogue(
             self,
-            perception_event: Dict[str, Any],
+            perception_event: MemoryItem,
     ):
         """Write perceived events into dialogue and automatically map roles"""
-        top_keys = list(perception_event.keys())
-        if not top_keys:
-            logger.warning("[WorkingMemory AddPerceptionDialogue] Empty event received.")
+        if not perception_event:
+            logger.warning("[WorkingMemory AddPerceptionDialogue] Empty perception event received.")
             return
-        category = top_keys[0]
-        content_dict = perception_event[category]
-        content = json.dumps(content_dict, ensure_ascii=False)
+        content_preview = perception_event.to_summary_line()
+        msg_cls = self.cfg["ROLE_MAP"].get(perception_event.type, SystemMessage)
+        msg = msg_cls(content=content_preview)
 
-        msg_cls = self.cfg["ROLE_MAP"].get(category, SystemMessage)
-        msg = msg_cls(content=content)
         self.history.add_message(msg)
 
-        event = EventRecord(
-            task_id=self.task_id,
-            agent_id=self.agent_id,
-            type="dialogue",
-            content=f"[{category}] {content}",
-            context="perception",
-            meta={"source": "agent_perception"}
-        )
-        self.stm.add(event)
+        self.stm.add(perception_event)
 
-        logger.info(f"[WorkingMemory AddPerceptionDialogue] Category: {category}, Content: {content}")
+        logger.info(f"[WorkingMemory AddPerceptionDialogue] Category: {perception_event.type}, Content: {content_preview}")
 
     def add_scratchpad(self, content: str) -> None:
         """Append scratchpad to WM + STM"""
@@ -156,29 +149,35 @@ class WorkingMemory:
         self.history.add_message(msg_obj)
 
         # ~~~~~~ Synchronous STM ~~~~~~
-        event = EventRecord(
-            task_id=self.task_id,
+        item = MemoryItem(
             agent_id=self.agent_id,
+            task_id=self.task_id,
+            episodic_id=None,
             type="scratchpad",
             content=f"[scratchpad] {content}",
-            meta={"source": "wm_scratchpad"}
+            context="scratchpad",
+            ts=time.time(),
+            meta={"source": "wm_scratchpad"},
         )
-        self.stm.add(event)
+        self.stm.add(item)
         logger.info(f"[WorkingMemory AppendScratchpad] Content: {content}")
 
     def add_profile(self,profile: Profile):
         label = "profile"
-        prompt = PromptBuilder.build_system_prompt(profile)
+        prompt = profile.build_system_prompt()
         msg = SystemMessage(content=prompt)
         self.history.add_message(msg)
-        event = EventRecord(
-            task_id=self.task_id,
+        item = MemoryItem(
             agent_id=self.agent_id,
+            task_id=self.task_id,
+            episodic_id=None,
             type="scratchpad_profiling",
             content=f"[scratchpad] {prompt}",
-            meta={"source": f"{label}_system_event"}
+            context="profile",
+            ts=time.time(),
+            meta={"source": f"{label}_system_event"},
         )
-        self.stm.add(event)
+        self.stm.add(item)
 
         logger.info(f"[WorkingMemory Add Agent Profile] Label: {label}, Content: {prompt}")
 
@@ -197,10 +196,10 @@ class WorkingMemory:
         logger.info(f"[WorkingMemory GetHistory] Length: {len(history)} chars")
         return history
 
-    def snapshot(self) -> List[EventRecord]:
-        records: List[EventRecord] = []
+    def snapshot(self) -> List[MemoryItem]:
+        records: List[MemoryItem] = []
         for m in self.history.messages:
-            event = EventRecord(
+            event = MemoryItem(
                 task_id=self.task_id,
                 agent_id=self.agent_id,
                 type="wm_snapshot",
@@ -226,7 +225,7 @@ class WorkingMemory:
         dumped_inputs = json.dumps(inputs, ensure_ascii=False)
         dumped_outputs = json.dumps(outputs, ensure_ascii=False)
         text = f"[WM save_context]\nInput: {dumped_inputs}\nOutput: {dumped_outputs}"
-        event = EventRecord(
+        event = MemoryItem(
             task_id=self.task_id,
             agent_id=self.agent_id,
             type="wm_save_context",

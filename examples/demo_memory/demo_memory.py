@@ -1,141 +1,140 @@
+"""
+@File: demo_memory_module.py
+@Description: Demo showcasing MemoryModule full functionalities.
+"""
 # ===================================================================
 #                             IMPORTS
 # ===================================================================
 
+# ========== Standard Library ==========
+import time
+
 # ========== Third-Party Packages ==========
-from langchain_openai import ChatOpenAI
 from langgraph.graph import END, StateGraph
 
 # ========== Internal Application Modules ==========
 from agents_modules.memory.memory_base import MemoryModule
-from agents_modules.memory.gate_config_manager import GateConfigManager
-from agents_modules.memory.memory_item import EventRecord
+from agents_modules.memory.memory_item import MemoryItem
+from config import ENV
 
 # ===================================================================
-#                             Initialization
+#                             MAIN
 # ===================================================================
+agent_id = "demo_agent"
+memory_module = MemoryModule(agent_id=agent_id, use_vectors=False)
 
-# ---------- 1. Initialize MemoryBase ----------
-cfg_mgr = GateConfigManager()
-mem = MemoryModule(agent_id="robot-A", use_vectors=True)
+graph = StateGraph(dict)          # 全新 graph
 
-# ---------- Agent LLM ----------
-llm_agent = ChatOpenAI(model="gpt-4o", temperature=0.3)
-
-# ---------- 2. Define LangGraph node ----------
-def industrial_agent_node(state):
-    task_id = state.get("task_id", "industry-task-001")
-    round_id = state.get("round", 0)
-
-    # ---------- Retrieve memory ----------
-    context_mem = mem.retrieve_scenario("production scheduling", context="robotics", top_k=2)
-    semantic_mem = mem.retrieve_semantic("scheduling conflict", top_k=2)
-
-    # ---------- Prompt ----------
-    prompt = (
-        f"### Industrial game round {round_id}\n"
-        f"Scenario memory:\n{context_mem}\n"
-        f"Semantic memory:\n{semantic_mem}\n"
-        "Current production scenario: Robot A and Conveyor B have a scheduling conflict.\n"
-        "Decide Robot A's action strategy: wait / force execution / request coordination?\n"
-        "Return only the action strategy and reasoning."
+# -------- 节点 --------
+def entry_node(state: dict) -> dict:
+    cmd = state.get("command", "").lower()
+    state["next"] = (
+        "dialogue"   if "dialogue"   in cmd else
+        "scratch"    if "scratch"    in cmd else
+        "perception" if "perceive"   in cmd else
+        "query"      if "query"      in cmd else
+        "config"     if "config"     in cmd else
+        "exit"
     )
+    return state
 
-    # ---------- Call LLM ----------
-    response = llm_agent.invoke(prompt)
-    action = response.content.strip()
-
-    # ---------- Write to memory ----------
-    event = EventRecord(
-        task_id=task_id,
-        agent_id="robot-A",
-        type="agent_action",
-        content=action,
-        context="robotics",
+def dialogue_node(state: dict) -> dict:
+    memory_module.add_dialogue(
+        state.get("task_id", "task"),
+        "user",
+        state.get("content", "")
     )
-    mem.write_event(event.model_dump())
+    state["message"] = "dialogue ok"
+    state["next"] = "route"
+    return state
 
-    print(f"\n[Agent Decision - Round {round_id}]: {action}")
-    return {"round": round_id + 1, "task_id": task_id}
+def scratch_node(state: dict) -> dict:
+    memory_module.add_scratch(
+        state.get("task_id", "task"),
+        state.get("content", "")
+    )
+    state["message"] = "scratch ok"
+    state["next"] = "route"
+    return state
 
-# ===================================================================
-#                             LangGraph
-# ===================================================================
+def perception_node(state: dict) -> dict:
+    itm = MemoryItem(
+        agent_id=agent_id,
+        task_id=state.get("task_id", "task"),
+        type="perception",
+        content=state.get("content", "")
+    )
+    memory_module.add_perception(itm.task_id, itm)
+    state["message"] = "perception ok"
+    state["next"] = "route"
+    return state
 
-graph = StateGraph(state_schema=dict)
-graph.add_node("industrial_agent", industrial_agent_node)
-graph.set_entry_point("industrial_agent")
+def route_node(state: dict) -> dict:
+    # auto_reflect 决定是否去 reflection
+    state["next"] = "reflection" if state.get("auto_reflect") else "exit"
+    return state
 
-def continue_loop(state):
-    if state["round"] >= 5:
-        return END
-    else:
-        return "industrial_agent"
+def reflection_node(state: dict) -> dict:
+    n = len(memory_module.drain_reflections())
+    state["message"] = f"reflected {n}"
+    state["next"] = "exit"
+    return state
 
-graph.add_conditional_edges("industrial_agent", continue_loop)
-app = graph.compile()
+def query_node(state: dict) -> dict:
+    res = memory_module.query_semantic(state.get("query", ""))
+    state["message"] = f"query {res}"
+    state["next"] = "exit"
+    return state
 
-# ===================================================================
-#                             Run agent loop
-# ===================================================================
+def config_node(state: dict) -> dict:
+    memory_module.tune_hyper_params(lambda_vals=(0.02,1,0.1))
+    state["message"] = "config ok"
+    state["next"] = "exit"
+    return state
 
-initial_state = {"round": 0, "task_id": "industry-task-001"}
+def exit_node(state: dict) -> dict:
+    state["final"] = state.get("message", "")
+    return state
 
-print("=== Industrial automation game scenario, Agent Loop started ===")
-for state in app.stream(initial_state):
-    print(f"\n>>> state: {state}")
+# -------- 构图 --------
+graph.add_node("entry", entry_node)
+graph.add_node("dialogue", dialogue_node)
+graph.add_node("scratch", scratch_node)
+graph.add_node("perception", perception_node)
+graph.add_node("query", query_node)
+graph.add_node("route", route_node)
+graph.add_node("reflection", reflection_node)
+graph.add_node("config", config_node)
+graph.add_node("exit", exit_node)
 
-# ===================================================================
-#                             Additional Memory Ops
-# ===================================================================
+graph.set_entry_point("entry")
 
-# ---------- 5. Add dialogue to WM ----------
-wm = mem.start_task("industry-task-001")
-wm.add_dialogue("human", "Please speed up Conveyor B.")
-wm.add_dialogue("agent", "Understood, increasing Conveyor B speed.")
+def decide(state: dict) -> str:
+    return state["next"]
 
-# ---------- 6. Write sensory ----------
-mem.write_sensory("Conveyor speed increased by 10%", context="robotics")
+graph.add_conditional_edges(
+    "entry",
+    decide,
+    {"dialogue":"dialogue","scratch":"scratch","perception":"perception",
+     "query":"query","config":"config","exit":"exit"}
+)
+graph.add_conditional_edges("dialogue",   decide, {"route":"route"})
+graph.add_conditional_edges("scratch",    decide, {"route":"route"})
+graph.add_conditional_edges("perception", decide, {"route":"route"})
+graph.add_conditional_edges("route",      decide, {"reflection":"reflection","exit":"exit"})
+graph.add_conditional_edges("query",      decide, {"exit":"exit"})
+graph.add_conditional_edges("config",     decide, {"exit":"exit"})
+graph.add_conditional_edges("reflection", decide, {"exit":"exit"})
+graph.add_edge("exit", END)
 
-# ---------- 7. Drain reflections ----------
-reflections = mem.drain_reflections()
-print("\n=== Reflections ===")
-for r in reflections:
-    print("-", r.content)
+demo_graph = graph.compile()
 
-# ---------- 8. Finalize task (STM → LTM) ----------
-print("\n=== Archiving STM → LTM ===")
-traj, summary = mem.complete_task("industry-task-001")
-print(f"Summary:\n{summary}")
-
-# ---------- 9. Retrieve semantic memory ----------
-print("\n=== Semantic Memory Retrieval ===")
-sem_res = mem.retrieve_semantic("scheduling strategy")
-for r in sem_res:
-    print("-", r)
-
-# ---------- 10. Retrieve scenario memory ----------
-print("\n=== Scenario Memory Retrieval ===")
-scn_res = mem.retrieve_scenario("robot", context="robotics")
-for r in scn_res:
-    print("-", r)
-
-# ---------- 11. Retrieve procedural memory ----------
-print("\n=== Procedural Memory Retrieval ===")
-proc_res = mem.retrieve_procedure("tool")
-for r in proc_res:
-    print("-", r)
-
-# ===================================================================
-#                             Hyperparameter tuning
-# ===================================================================
-
-mem.tune_hyper_params(lambda_vals=(0.8, 0.9, 0.95), forget_thr=0.85)
-
-# ===================================================================
-#                             Save and close
-# ===================================================================
-
-mem.save()
-mem.close()
-print("\nMemory saved and closed.")
+if __name__ == "__main__":
+    input_state = {
+        "command": "Add dialogue",
+        "content": "Robot arm alignment complete.",
+        "task_id": "task_001",
+        "auto_reflect": True
+    }
+    out = demo_graph.invoke(input_state)
+    print(out["final"])

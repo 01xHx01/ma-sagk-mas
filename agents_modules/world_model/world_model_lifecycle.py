@@ -2,104 +2,120 @@
 @File: world_model_lifecycle$.py
 @Author: 10045
 @Date: 2025/6/23
-@Description: Brief description of this module's purpose.
+@Description: LangGraph nodes and graph compilation for WorldModelBase integration.
 """
 # -*- coding: utf-8 -*-
 # ===================================================================
 #                             IMPORTS
 # ===================================================================
 
+# ========== Third-Party Packages ==========
+from langgraph.graph import StateGraph, END
+
 # ========== Internal Application Modules ==========
 from .state_model import StateSchema
+
 # ===================================================================
 #                             CLASS: WorldModelLifecycle
 # ===================================================================
-class WorldModelLifecycle:
-    # ------------------------------------------------------------------ #
-    #                       Constructor
-    # ------------------------------------------------------------------ #
-    def __init__(self, world_model, memory_adapter=None, adapter_registry=None, event_bus=None):
-        self.world_model = world_model
-        self.memory_adapter = memory_adapter
-        self.adapter_registry = adapter_registry
-        self.event_bus = event_bus
 
-        # Hooks for cognition/meta-strategy controller
-        self.on_cycle_completed_hook = None
-        self.on_feedback_applied_hook = None
+# ========== perception_node ==========
+def perception_node(state):
+    memory_item = state["memory_item"]
+    state["abstract_state"] = memory_item
+    print("👁️ [perception_node] Extracted abstract state.")
+    return state
 
-    # ------------------------------------------------------------------ #
-    #                       Public API Methods
-    # ------------------------------------------------------------------ #
-    def run_cycle(
-            self,
-            perception_output: dict,
-            action: str,
-            target_state: StateSchema,
-            reward: float = 1.0,
-            probability: float = 1.0
-    ):
-        if hasattr(target_state, 'model_dump'):
-            target_state = target_state.model_dump()
-        elif target_state is None:
-            target_state = {}
-        current_state = self.world_model.update_state(perception_output)
+# ========== state_update_node ==========
+def state_update_node(state):
+    abstract_state = state["abstract_state"]
+    updated_state = state["lifecycle"].world_model.update_state(abstract_state)
+    state["current_state"] = updated_state.model_dump()
+    print("✅ [state_update_node] Updated state model.")
+    return state
 
-        self.world_model.update_transition(
-            source_state=current_state,
-            action=action,
-            target_state=target_state,
-            reward=reward,
-            probability=probability
-        )
+# ========== transition_node ==========
+def transition_node(state):
+    lifecycle = state["lifecycle"]
+    current_state = state["current_state"]
+    action = "auto_inferred_action"  # 示例，后期可根据任务逻辑动态推导
+    target_state = current_state
 
-        # Save to memory
-        memory_adapter = self.adapter_registry.get_adapter("memory") if self.adapter_registry else self.memory_adapter
-        if memory_adapter:
-            task_id = current_state.get("task_context", {}).get("task_id", "unknown_task")
-            memory_adapter.save_state(current_state, task_id=task_id)
+    lifecycle.world_model.update_transition(
+        source_state=current_state,
+        action=action,
+        target_state=target_state,
+        reward=1.0,
+        probability=1.0
+    )
+    print("🔀 [transition_node] Recorded transition.")
+    state["action"] = action
+    return state
 
-            transition_data = {
-                "source_state": current_state,
-                "action": action,
-                "target_state": target_state,
-                "metadata": {
-                    "reward": reward,
-                    "probability": probability
-                }
-            }
-            memory_adapter.save_transition(transition_data, task_id=task_id, score=reward)
+# ========== feedback_node ==========
+def feedback_node(state):
+    feedback_data = {
+        "error": "scanner_fault",
+        "severity": "high"
+    }
+    state["feedback_data"] = feedback_data
+    print("💬 [feedback_node] Collected feedback data.")
+    return state
 
-        if self.event_bus:
-            self.event_bus.fire('cycle_completed', {
-                "current_state": current_state,
-                "action": action,
-                "target_state": target_state
-            })
+# ========== cognition_node ==========
+def cognition_node(state):
+    cognition = state["cognition_module"]
+    history_summary = "Dummy history summary for now"
+    feedback_data = state["feedback_data"]
+    reflection = cognition.generate_reflection(history_summary, feedback_data)
+    state["cognition_reflection"] = reflection
+    print("🧠 [cognition_node] Generated cognition reflection.")
+    return state
 
-        if callable(self.on_cycle_completed_hook):
-            self.on_cycle_completed_hook(
-                current_state=current_state,
-                action=action,
-                target_state=target_state
-            )
+# ========== correction_node ==========
+def correction_node(state):
+    lifecycle = state["lifecycle"]
+    correction_model = lifecycle.world_model.correction_model
+    failed_action = state.get("action", "unknown_action")
+    feedback_data = state["feedback_data"]
 
-    def apply_feedback(self, failed_action: str, feedback_data: dict, reflection_meta: dict = None):
-        self.world_model.apply_feedback(
-            failed_action=failed_action,
-            feedback_data=feedback_data,
-            reflection_meta=reflection_meta
-        )
+    correction_model.apply_feedback(
+        failed_action=failed_action,
+        feedback_data=feedback_data,
+        cognition_reflection=state["cognition_reflection"]
+    )
+    print("🔧 [correction_node] Applied cognition-driven correction.")
+    return state
 
-        if self.event_bus:
-            self.event_bus.fire('feedback_applied', {
-                "failed_action": failed_action,
-                "feedback_data": feedback_data
-            })
+# ========== memory_save_node ==========
+def memory_save_node(state):
+    lifecycle = state["lifecycle"]
+    memory_adapter = lifecycle.memory_adapter
+    current_state = state["current_state"]
+    task_id = current_state.get("task_context", {}).get("task_id", "unknown_task")
 
-        if callable(self.on_feedback_applied_hook):
-            self.on_feedback_applied_hook(
-                failed_action=failed_action,
-                feedback_data=feedback_data,
-                reflection_meta=reflection_meta
-            )
+    memory_adapter.save_state(current_state, task_id=task_id)
+    print("💾 [memory_save_node] Saved state to MemoryBase.")
+    return state
+
+# ========== Compile Graph ==========
+graph = StateGraph()
+
+graph.add_node("perception", perception_node)
+graph.add_node("state_update", state_update_node)
+graph.add_node("transition", transition_node)
+graph.add_node("feedback", feedback_node)
+graph.add_node("cognition", cognition_node)
+graph.add_node("correction", correction_node)
+graph.add_node("memory_save", memory_save_node)
+
+graph.set_entry_point("perception")
+graph.add_edge("perception", "state_update")
+graph.add_edge("state_update", "transition")
+graph.add_edge("transition", "feedback")
+graph.add_edge("feedback", "cognition")
+graph.add_edge("cognition", "correction")
+graph.add_edge("correction", "memory_save")
+graph.add_edge("memory_save", END)
+
+compiled_graph = graph.compile()

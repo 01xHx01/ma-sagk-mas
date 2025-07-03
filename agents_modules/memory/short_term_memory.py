@@ -23,18 +23,20 @@ from langchain_community.docstore.in_memory import InMemoryDocstore
 from sentence_transformers import SentenceTransformer
 
 # ========== Internal Application Modules ==========
-from .constants import (SHORT_TERM_MEMORY_DEFAULT_CFG,
-                        MEMORY_GATE_DEFAULT_CFG,
-                        REDIS_URL,
-                        LOG_DIR,
-                        )
+from config import (
+    SHORT_TERM_MEMORY_DEFAULT_CFG,
+    MEMORY_GATE_DEFAULT_CFG,
+    ENV,
+    LOG_DIR,
+)
 from .memory_item import MemoryItem
-from .event_record import EventRecord
 from .memory_filter import MemoryFilter
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
+REDIS_URL=ENV["REDIS_URL"]
+
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logging.basicConfig(
@@ -48,7 +50,6 @@ logger = logging.getLogger(__name__)
 # ===================================================================
 #                             CLASS: ShortTermMemory
 # ===================================================================
-
 class ShortTermMemory:
     # ------------------------------------------------------------------ #
     #                       Constructor
@@ -103,56 +104,29 @@ class ShortTermMemory:
         logger.info(
             f"ShortTermMemory initialized with prefix={self.prefix}, ttl={self.ttl}, use_vectors={self.use_vectors}")
 
-        # ~~~~~~ STM states ~~~~~~
-        self.entries = []
-        self.mental_state = None
-
     # ------------------------------------------------------------------ #
     #                       Add Memory(Input: EventRecord)
     # ------------------------------------------------------------------ #
     def add(self,
-            event: EventRecord,
+            item: MemoryItem,
             ) -> int:
         """Add new memory item to STM"""
+        item.lambdas = self.lambdas
+        item.mus = self.mus
+
         idx = self._next_id()
-        itm = self._event_to_item(event)
         self.r.set(self._key(idx),
-                   json.dumps(itm.to_json(), ensure_ascii=False),
+                   json.dumps(item.to_json(), ensure_ascii=False),
                    ex=self.ttl)
 
         if self.use_vectors and self.index is not None:
-            self.index.add_texts([itm.content], metadatas=[itm.meta])
-        logger.info(f"Added new memory item: id={idx}, task_id={event.task_id}, type={event.type}")
+            self.index.add_texts([item.content], metadatas=[item.meta])
+        logger.info(f"Added new memory item: id={idx}, task_id={item.task_id}, type={item.type}")
         return idx
 
     def _next_id(self) -> int:
         """Increment and return the new memory ID"""
         return int(self.r.incr(self.id_counter_key))
-
-    def _event_to_item(
-            self,
-            ev: EventRecord
-    ) -> MemoryItem:
-        """Convert EventRecord into MemoryItem"""
-        meta = dict(ev.meta or {})
-        meta.update({
-            "task_id": ev.task_id,
-            "agent_id": ev.agent_id,
-            "context": ev.context,
-            "tool": ev.tool,
-            "args": ev.args,
-            "result": ev.result,
-        })
-        return MemoryItem(
-            mtype=ev.type,
-            content=ev.content,
-            meta=meta,
-            layer="stm",
-            lambdas=self.lambdas,
-            mus=self.mus,
-            ts_acq=ev.ts,
-            access=0,
-        )
 
     # ------------------------------------------------------------------ #
     #                       Retrieve Memory
@@ -173,54 +147,29 @@ class ShortTermMemory:
                  "score": 1.0} for d in docs]
 
     # ------------------------------------------------------------------ #
-    #                       Interfaces to Mental State
-    # ------------------------------------------------------------------ #
-    def set_mental_state(self, mental_state):
-        self.mental_state = mental_state
-
-    def store(self, event: Dict[str, Any]):
-        self.entries.append(event)
-        if self.mental_state is not None:
-            self.mental_state["mem_latest_event"] = event
-
-    def get_entries(self, limit: Optional[int] = None) -> List[Dict[str, Any]]:
-        if limit is None:
-            return list(self.entries)
-        else:
-            return list(self.entries)[-limit:]
-
-    def latest_entry(self) -> Optional[Dict[str, Any]]:
-        if self.entries:
-            return self.entries[-1]
-        return None
-
-    def clear(self):
-        self.entries.clear()
-
-    # ------------------------------------------------------------------ #
     #                       Generate snapshot for specific task
     # ------------------------------------------------------------------ #
     def finalize_task(self,
                       task_id: str
-                      ) -> Tuple[List[EventRecord], str]:
+                      ) -> Tuple[List[MemoryItem], str]:
         """
         Collect and return the traces of the specified task_id,
         sorted by time, for use by LLM
         """
         # ~~~~~~ Extracting trajectories of the same task ~~~~~~
-        traj: List[EventRecord] = []
+        traj: List[MemoryItem] = []
         for key in self._scan_valid_keys():
             raw = self.r.get(key)
             if raw is None:
                 continue
-            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
+            itm = MemoryItem.from_json(json.loads(raw))
             if itm.meta.get("task_id") == task_id:
-                traj.append(itm.item_to_event())
+                traj.append(itm)
                 self.r.delete(key)
                 logger.info(f"Deleted key: {key}")
 
         # ~~~~~~ Sort by timestamp ~~~~~~
-        traj.sort(key=lambda e: e.ts)
+        traj.sort(key=lambda i: i.ts)
 
         # ~~~~~~ Convert trace to LLM-friendly prompt ~~~~~~
         formatted_traj = self._format_traj_as_prompt(traj)
@@ -228,7 +177,7 @@ class ShortTermMemory:
         return traj, formatted_traj
 
     @staticmethod
-    def _format_traj_as_prompt(traj_items: List[EventRecord]) -> str:
+    def _format_traj_as_prompt(traj_items: List[MemoryItem]) -> str:
         """Convert trace List[Dict] to LLM-friendly prompt"""
         if not traj_items:
             return "No trajectory found."
@@ -255,13 +204,14 @@ class ShortTermMemory:
             logger.warning(f"update_access: key not found: {key}")
             return
         doc = json.loads(raw)
-        itm = MemoryItem.from_json(doc, self.lambdas, self.mus)
+        itm = MemoryItem.from_json(doc)
         itm.access += 1
         itm.update_item_scores()
-        doc["access"] = itm.access
-        doc["forget_score"] = itm.forget_score()
-        doc["retain_score"] = itm.retain_score()
-        self.r.set(self._key(idx), json.dumps(doc, ensure_ascii=False), ex=self.ttl)
+        self.r.set(
+            self._key(idx),
+            json.dumps(itm.to_json(), ensure_ascii=False),
+            ex=self.ttl
+        )
         logger.info(f"Updated access for id={idx}: access={itm.access}")
 
     def forget(self):
@@ -273,8 +223,9 @@ class ShortTermMemory:
             raw = self.r.get(k)
             if raw is None:
                 continue
-            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
-            if itm.forget_score() >= self.forget_thr:
+            itm = MemoryItem.from_json(json.loads(raw))
+            current_score = itm.compute_forget_score()
+            if current_score >= self.forget_thr:
                 self.r.delete(k)
                 logger.info(f"Deleted key: {k}")
                 forgotten += 1
@@ -282,29 +233,27 @@ class ShortTermMemory:
 
     def gate_to_reflection_pool(self,
                                 cond: Callable[[MemoryItem], bool]
-                                )  -> List[EventRecord]:
+                                )  -> List[MemoryItem]:
         """
         Filter memory items in STM according to conditions
         and migrate them to the reflection pool
         """
-        pushed: List[EventRecord] = []
+        pushed: List[MemoryItem] = []
         for key in self._scan_valid_keys():
             raw = self.r.get(key)
             if not raw: continue
-            itm = MemoryItem.from_json(json.loads(raw), self.lambdas, self.mus)
+            itm = MemoryItem.from_json(json.loads(raw))
+            itm.update_item_scores()
+            logger.info(
+                f"check item: retain={itm.retain_score:.3f}  "
+                f"forget={itm.forget_score:.3f}  cond={cond(itm)}"
+            )
             if cond(itm):
-                self._push_reflection(itm)
-                pushed.append(itm.item_to_event())
+                pushed.append(itm)
                 self.r.delete(key)
         logger.info(f"Migrated {len(pushed)} items to reflection pool.")
-        return pushed
 
-    def _push_reflection(self, itm: MemoryItem) -> None:
-        """Push eligible memory items to the reflection pool"""
-        self.r.lpush(self.reflection_queue,
-                     json.dumps(itm.item_to_event().model_dump(),
-                                ensure_ascii=False))
-        logger.info(f"Pushed item to reflection pool: task_id={itm.meta.get('task_id')}")
+        return pushed
 
     # ------------------------------------------------------------------ #
     #                       Persistence and recovery
@@ -359,16 +308,3 @@ class ShortTermMemory:
     def _key(self, idx: int) -> str:
         """Generate Redis storage key"""
         return f"{self.prefix}:{idx}"
-
-    def _mk_item(self, doc: Dict[str, Any]) -> MemoryItem:
-        """Create a MemoryItem object based on the storage document"""
-        return MemoryItem(
-            mtype="episodic",
-            content=doc["text"],
-            meta=doc["meta"],
-            layer="stm",
-            lambdas=self.lambdas,
-            mus=self.mus,
-            ts_acq=doc["ts"],
-            access=doc["access"],
-        )

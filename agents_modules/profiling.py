@@ -11,7 +11,15 @@ from typing import List
 #                             UTILS
 # ===================================================================
 
-# ========== Dataclasses ==========
+# ========== BasicInfo ==========
+@dataclass
+class BasicInfo:
+    name: str
+    role: str
+    capabilities: List[str]
+    description: str
+
+# ========== PsychTraits ==========
 class CooperationStyle(str, Enum):
     COOPERATIVE = "cooperative"
     COMPETITIVE = "competitive"
@@ -29,13 +37,6 @@ class CommunicationStyle(str, Enum):
     FRIENDLY = "friendly"
 
 @dataclass
-class BasicInfo:
-    name: str
-    role: str
-    capabilities: List[str]
-    description: str
-
-@dataclass
 class PsychTraits:
     cooperation: CooperationStyle
     risk_tolerance: RiskTolerance
@@ -45,11 +46,15 @@ class PsychTraits:
         "secret", "token", "passwd", "auth", "confidential"
     ])
 
+# ========== SocialRelation ==========
 @dataclass
 class SocialRelation:
     target_agent_id: str
     relation: CooperationStyle
 
+# ===================================================================
+#                             CLASS: Profile
+# ===================================================================
 @dataclass
 class Profile:
     basic: BasicInfo
@@ -69,6 +74,17 @@ class Profile:
             "privacy_keywords": self.psych.privacy_keywords
         }
 
+    def build_system_prompt(self) -> str:
+        b, p = self.basic, self.psych
+        lines = [
+            f"You are a {b.role}, with ID {b.name}.",
+            f"Responsibilities: {', '.join(b.capabilities)}.",
+            f"Personality: {p.cooperation.value}, Risk tolerance: {p.risk_tolerance.value}.",
+            f"Communication style: {p.communication.value}.",
+            f"Description: {b.description}"
+        ]
+        return "\n".join(lines)
+
     @staticmethod
     def default() -> "Profile":
         return Profile(
@@ -85,19 +101,3 @@ class Profile:
                 communication=CommunicationStyle.FORMAL
             )
         )
-
-# ===================================================================
-#                             CLASS: PromptBuilder
-# ===================================================================
-class PromptBuilder:
-    @staticmethod
-    def build_system_prompt(profile: Profile) -> str:
-        b, p = profile.basic, profile.psych
-        lines = [
-            f"You are a {b.role}, with ID {b.name}.",
-            f"Responsibilities: {', '.join(b.capabilities)}.",
-            f"Personality: {p.cooperation.value}, Risk tolerance: {p.risk_tolerance.value}.",
-            f"Communication style: {p.communication.value}.",
-            f"Description: {b.description}"
-        ]
-        return "\n".join(lines)

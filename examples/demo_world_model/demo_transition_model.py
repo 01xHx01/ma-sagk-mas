@@ -5,103 +5,116 @@
 @Description: Brief description of this module's purpose.
 """
 # -*- coding: utf-8 -*-
-
 # ===================================================================
 #                             IMPORTS
 # ===================================================================
 
-# ========== Internal Application Modules ==========
-from agents_modules.world_model.state_model import (
-    StateSchema,
-    TaskContext
+from langchain_community.llms import FakeListLLM
+from agents_modules.profiling import (
+    Profile, BasicInfo, PsychTraits,
+    CooperationStyle, RiskTolerance, CommunicationStyle
 )
-from agents_modules.world_model.transition_model import (
-    TransitionModelV3,
-    TransitionModelV2
-)
+from agents_modules.world_model.state_model import StateModel, StateSchema
+from agents_modules.world_model.transition_model import TransitionModel
+from agents_modules.memory.memory_item import MemoryItem
+from config import ENVIRONMENT_LAYOUT
 
 # ===================================================================
-#                             MAIN
+#                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
 
-# ========== Step 1: Prepare the State ==========
-state1 = StateSchema(task_context=TaskContext(role="loader", task_status="idle"))
-state2 = StateSchema(task_context=TaskContext(role="loader", task_status="working"))
-state3 = StateSchema(task_context=TaskContext(role="loader", task_status="paused"))
-state4 = StateSchema(task_context=TaskContext(role="loader", task_status="error"))
+# ---------- Profile & LLM ----------
+basic_info = BasicInfo(
+    name="DemoAgent",
+    role="industrial_operator",
+    capabilities=["detect", "sort", "feed bottles"],
+    description="An agent responsible for operating and monitoring an industrial bottle line."
+)
+psych_traits = PsychTraits(
+    cooperation=CooperationStyle.COOPERATIVE,
+    risk_tolerance=RiskTolerance.MEDIUM,
+    exploration_rate=0.6,
+    communication=CommunicationStyle.FRIENDLY
+)
+profile = Profile(basic=basic_info, psych=psych_traits)
 
-# ========== Step 2: Initialize TransitionModelV3 ==========
-tm = TransitionModelV3(version="v3.0")
-
-# ========== Step 3: 记录 transition ==========
-tm.record_transitions([
-    (state1, "start_work", state2, 0.9, 5.0),
-    (state2, "pause", state3, 0.8, -1.0),
-    (state3, "resume", state2, 0.85, 3.0),
-    (state2, "stop", state1, 0.95, 2.0),
-    (state2, "error_detected", state4, 0.6, -5.0),
-    (state4, "reset", state1, 0.7, 1.0)
+mock_llm = FakeListLLM(responses=[
+    '{"meta":{"agent_name":"DemoAgent"},"agent_profile":{"name":"DemoAgent","capabilities":["detect","sort","feed bottles"],"role":"industrial_operator"},"task_context":{"role":"industrial_operator","task_id":"task_demo_001","task_status":"running","current_action":"feeding bottles"},"environment_layout":{}}'
 ])
 
-# ========== Step 4: Query the path ==========
-print("\n--- Query Default ---")
-paths_default = tm.query_paths_bfs(max_depth=3, mode='default')
-for p in paths_default:
-    print("Path:")
-    for rec in p:
-        print(f"  {rec.action}, prob={rec.metadata['probability']}, reward={rec.metadata['reward']}")
+# ---------- State Model ----------
+state_model = StateModel(profile=profile, llm=mock_llm)
+state_model.state.environment_layout = ENVIRONMENT_LAYOUT
 
-print("\n--- Query TopK ---")
-paths_topk = tm.query_paths_bfs(max_depth=3, mode='topk', top_k=2)
-for p in paths_topk:
-    print("Path:")
-    for rec in p:
-        print(f"  {rec.action}, prob={rec.metadata['probability']}, reward={rec.metadata['reward']}")
+# ---------- Transition Model ----------
+transition_model = TransitionModel(environment_layout=ENVIRONMENT_LAYOUT)
 
-print("\n--- Query Sampling ---")
-paths_sample = tm.query_paths_bfs(max_depth=3, mode='sampling')
-for p in paths_sample:
-    print("Sampled Path:")
-    for rec in p:
-        print(f"  {rec.action}, prob={rec.metadata['probability']}, reward={rec.metadata['reward']}")
+base_template = state_model.state
+transition_model.initialize_static_transitions(base_template)
 
-# ========== Step 6: Predict ==========
-predicted_state = tm.predict(state1, "start_work", mode='greedy')
-print("\n--- Predict ---")
-print(f"Predicted State from 'idle' + 'start_work' -> {predicted_state.task_context.task_status}")
+# ===================================================================
+#                             MOCK UPDATES
+# ===================================================================
 
-pairs = [
-    (state1, "start_work"),
-    (state2, "pause"),
-    (state3, "resume"),
-    (state2, "error_detected")
-]
-batch_results = tm.batch_predict(pairs, mode='greedy')
-print("\n--- Batch Predict ---")
-for idx, pred_state in enumerate(batch_results):
-    if pred_state:
-        print(f"Batch {idx}: {pred_state.task_context.task_status}")
-    else:
-        print(f"Batch {idx}: No prediction")
+# Zone 1 -> Zone 2
+state_model.state.task_context.location = "Z1"
+source_state = state_model.state.model_copy(deep=True)
+source_state.task_context.task_status = "running"
 
-# ========== Step 6: Update probabilities and rewards ==========
-tm.update_edge_probability(state2, state3, new_probability=0.75)
-tm.update_edge_reward(state2, state3, new_reward=-2.0)
+state_model.state.task_context.location = "Z2"
+target_state = state_model.state.model_copy(deep=True)
+target_state.task_context.task_status = "running"
 
-# Check again to see the update effect
-print("\n--- Query After Update ---")
-paths_updated = tm.query_paths_bfs(max_depth=3, mode='default')
-for p in paths_updated:
-    print("Path:")
-    for rec in p:
-        print(f"  {rec.action}, prob={rec.metadata['probability']}, reward={rec.metadata['reward']}")
+# Record transition
+transition_model.record_transition(source_state, action="move", target_state=target_state)
 
-# ========== Step 7: Save / Load ==========
-tm.save()
+# Validate transition
+is_valid = transition_model.validate_transition(source_state, target_state)
+print(f"✅ Transition Z1 → Z2 valid: {is_valid}")
 
-# Reload
-tm2 = TransitionModelV3()
-tm2.load()
+# Predict the next state
+predicted = transition_model.predict(source_state, action="move", mode="greedy")
+print(f"✅ Predicted state location: {predicted.task_context.location if predicted else 'None'}")
 
-# ========== Step 7: Visualization ==========
-tm2.visualize_graph()
+# Batch record transitions
+state_model.state.task_context.location = "Z2"
+source2 = state_model.state.model_copy(deep=True)
+
+state_model.state.task_context.location = "Z3"
+target2 = state_model.state.model_copy(deep=True)
+
+transitions = [(source2, "move_left", target2, 0.9, 0.5)]
+transition_model.record_transitions(transitions)
+print("✅ Batch transition Z2 → Z3 recorded.")
+
+# Update probability & reward
+transition_model.update_edge_probability(source2, target2, new_probability=0.95)
+transition_model.update_edge_reward(source2, target2, new_reward=0.7)
+print("✅ Edge Z2 → Z3 updated (probability & reward).")
+
+# Predict batch
+batch_preds = transition_model.batch_predict([(source_state, "move"), (source2, "move_left")], mode="greedy")
+for idx, pred in enumerate(batch_preds):
+    loc = pred.task_context.location if pred else "None"
+    print(f"✅ Batch prediction {idx}: {loc}")
+
+# Disable edge
+transition_model.disable_edge(source2, target2)
+print("✅ Edge Z2 → Z3 disabled.")
+
+# Save & Load
+transition_model.save()
+print("✅ Transition graph saved.")
+
+transition_model.load()
+print("✅ Transition graph loaded.")
+
+# Visualize (will save to a default path or show)
+transition_model.visualize_graph()
+print("✅ Transition graph visualization saved and shown.")
+
+# ===================================================================
+#                             DONE
+# ===================================================================
+
+print("✅ All transition_model functionalities verified!")

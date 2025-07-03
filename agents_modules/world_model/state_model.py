@@ -11,6 +11,7 @@
 # ===================================================================
 
 # ========== Standard Library ==========
+import time
 from pydantic import BaseModel, Field
 from typing import List, Dict, Any, Optional
 from collections import deque
@@ -18,11 +19,14 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 # ========== Third-Party Packages ==========
-from langchain_core.runnables import RunnableLambda
+from langchain.chains import LLMChain
+from langchain.prompts import PromptTemplate
+from langchain.output_parsers import PydanticOutputParser
 
 # ========== Internal Application Modules ==========
 from agents_modules.profiling import Profile
-from .constants import MAX_HISTORY, CHECK_POINT_DIR
+from agents_modules.memory.memory_item import MemoryItem
+from config import WORLD_MODEL_DEFAULT_CFG
 
 # ===================================================================
 #                             UTILS & TYPES
@@ -43,121 +47,185 @@ class StateSchema(BaseModel):
     meta: Dict[str, Any] = Field(default_factory=lambda: {"agent_name": "unknown"})
     agent_profile: Dict[str, Any] = Field(default_factory=dict)
     task_context: TaskContext = Field(default_factory=TaskContext)
-    external_inputs: List[Dict[str, Any]] = Field(default_factory=list)
-    ext_knowledge: List[Dict[str, Any]] = Field(default_factory=list)
-    feedback: List[Dict[str, Any]] = Field(default_factory=list)
+    environment_layout: Dict[str, Any] = Field(default_factory=dict)
 
-# ========== Helpers ==========
-def deep_update(target: dict, source: dict):
-    for key, value in source.items():
-        if isinstance(value, dict) and key in target and isinstance(target[key], dict):
-            deep_update(target[key], value)
-        else:
-            target[key] = value
+# ========== LLMModule Class ==========
+class LLMModule:
+    def __init__(self, llm):
+        """
+        :param llm: LangChain LLM 对象，例如 OpenAI(model="gpt-4o")
+        """
+        self.llm = llm
+        self.parser = PydanticOutputParser(pydantic_object=StateSchema)
+
+        template = """
+        You are an industrial agent state manager.
+
+        Here is the current state (strictly JSON):
+        {current_state_json}
+
+        Here is a new perception (MemoryItem):
+        {memory_item_json}
+
+        Please analyze the perception and update the current state accordingly.
+        Output strictly as JSON following this schema:
+
+        {format_instructions}
+        """
+
+        self.prompt = PromptTemplate(
+            template=template,
+            input_variables=["current_state_json", "memory_item_json"],
+            partial_variables={"format_instructions": self.parser.get_format_instructions()}
+        )
+
+        self.chain = self.prompt | self.llm
+
+    def run_update_state(
+            self,
+            current_state_json: str,
+            memory_item_json: str
+    ) -> StateSchema:
+        response = self.chain.invoke({
+            "current_state_json": current_state_json,
+            "memory_item_json": memory_item_json
+        })
+        parsed_state = self.parser.parse(response)
+        return parsed_state
 
 # ===================================================================
 #                             CLASS: StateModelV2
 # ===================================================================
-class StateModelV2:
+class StateModel:
     # ------------------------------------------------------------------ #
     #                       Constructor
     # ------------------------------------------------------------------ #
     def __init__(
             self,
             profile: Profile,
-            max_history: int = MAX_HISTORY
+            llm, # LangChain LLM Object
+            max_history: int = WORLD_MODEL_DEFAULT_CFG["MAX_HISTORY"],
+            event_bus=None,
     ):
         self.profile = profile
-        self.agent_name = profile.basic.name
         self.state = StateSchema(
             agent_profile=self.profile.to_dict(),
             meta={
-                "agent_name": self.agent_name,
+                "agent_name": profile.basic.name,
             }
         )
-        self._external_inputs = deque(maxlen=max_history)
-        self._feedback = deque(maxlen=max_history)
-        self._ext_knowledge = deque(maxlen=max_history)
+        self._history = deque(maxlen=max_history)
         self.current_task_checkpoint = None
+        self.llm_module = LLMModule(llm)
+        self.event_bus = event_bus
 
     # ------------------------------------------------------------------ #
-    #                       Public API Methods
+    #                       State Management
     # ------------------------------------------------------------------ #
     def extract_state_features(
             self,
-            perception_output: Dict[str, Any],
+            perception_output: MemoryItem,
     ) -> StateSchema:
-        category = perception_output.get("category")
-        content = perception_output.get("processed")
+        perception_output.ts = time.time()
+        self._history.append(perception_output)
+        current_state_json = self.state.model_dump_json(indent=2)
+        perception_json = perception_output.model_dump_json(indent=2)
 
-        if category == "self_state":
-            for field_name in TaskContext.model_fields.keys():
-                if field_name in content:
-                    setattr(self.state.task_context,
-                            field_name,
-                            content[field_name])
+        new_state = self.llm_module.run_update_state(
+            current_state_json,
+            perception_json
+        )
 
-        elif category == "env_change":
-            for field_name in ["event", "location", "entities"]:
-                if field_name in content:
-                    setattr(self.state.task_context, field_name, content[field_name])
+        self.state = new_state
+        state_item = MemoryItem(
+            agent_id=self.state.meta.get("agent_name", "agent"),
+            task_id=self.state.task_context.task_id or "unknown",
+            type="state_update",
+            content=f"New state of Agent: {self.state.model_dump()}",
+            context=self.state.task_context.event,
+            ts = time.time(),
+            episodic_id=None,
+            source="StateModel",
+            status=self.state.task_context.task_status,
+            layer="WM",
+            meta={"state_snapshot": self.state.model_dump()}
+        )
 
-        elif category == "user_input" or category == "agent_msg":
-            self._external_inputs.append({
-                "category": category,
-                "content": content
-            })
-
-        elif category == "ext_knowledge":
-            self._ext_knowledge.append(content)
-
-        elif category == "feedback":
-            self._feedback.append(content)
-
-        self.state.external_inputs = list(self._external_inputs)
-        self.state.feedback = list(self._feedback)
-        self.state.ext_knowledge = list(self._ext_knowledge)
+        if self.event_bus:
+            self.event_bus.fire(state_item)
 
         return self.state
 
-    def update_state(self, observation: dict) -> None:
-        for key, value in observation.items():
-            if hasattr(self.state, key):
-                if key == "task_context":
-                    current_task_context = self.state.task_context.model_dump()
-                    deep_update(current_task_context, value)
-                    setattr(self.state, key, TaskContext(**current_task_context))
-                else:
-                    setattr(self.state, key, value)
+    def export_as_memory_item(self) -> MemoryItem:
+        return MemoryItem(
+            agent_id=self.state.meta.get("agent_name", "agent"),
+            task_id=self.state.task_context.task_id or "unknown",
+            type="export_current_state",
+            content=f"Current state of Agent: {self.state.model_dump()}",
+            context=self.state.task_context.event,
+            ts = time.time(),
+            episodic_id=None,
+            source="StateModel",
+            status=self.state.task_context.task_status,
+            layer="WM",
+            meta={"state_snapshot": self.state.model_dump()}
+        )
 
-    def recursion_update_state(self, observation: dict) -> None:
-        current_state_dict = self.state.model_dump()
-        if "task_context" in observation:
-            current_task_context = self.state.task_context.model_dump()
-            deep_update(current_task_context, observation["task_context"])
-            current_state_dict["task_context"] = TaskContext(**current_task_context)
-        deep_update(current_state_dict, observation)
-        self.state = StateSchema(**current_state_dict)
+    def reset_internal_state(self) -> None:
+        """
+        Reset all internal buffers and task context.
 
-    def get_state(self) -> dict:
+        This method clears external inputs, feedback, and external knowledge,
+        and resets the task context to prepare the agent for a new session or task.
+
+        Returns:
+            None
+        """
+        self._history.clear()
+        self.state.task_context = TaskContext()
+
+    def export_state(self) -> dict:
+        """
+        Export the current internal state as a dictionary.
+
+        This snapshot can be used for logging, debugging, or state persistence.
+
+        Returns:
+            dict: A dictionary representation of the current internal state.
+        """
         return self.state.model_dump()
 
+    # ------------------------------------------------------------------ #
+    #                       Persistence Interface
+    # ------------------------------------------------------------------ #
     def to_json(self) -> str:
-        return self.state.model_dump_json(indent=2)
+        """
+        Serialize the current state to a pretty-printed JSON string.
 
-    def reset_state(self) -> None:
-        self._external_inputs.clear()
-        self._feedback.clear()
-        self._ext_knowledge.clear()
-        self.state.task_context = TaskContext()
+        Returns:
+            str: JSON representation of the current internal state.
+        """
+        return self.state.model_dump_json(indent=2)
 
     def save(
             self,
             path: Optional[str] = None
     ) -> str:
+        """
+        Save the current state to a JSON file as a checkpoint.
+
+        If no path is provided, the file will be saved to the default checkpoint directory
+        with the current UTC timestamp as the filename.
+
+        Args:
+            path (Optional[str]): Custom file path to save the checkpoint. Defaults to None.
+
+        Returns:
+            str: Timestamp string used in the saved checkpoint filename.
+        """
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         if path is None:
-            path = CHECK_POINT_DIR / self.agent_name / f"{timestamp}.json"
+            path = WORLD_MODEL_DEFAULT_CFG["CHECKPOINT_DIR"] / self.profile.basic.name / f"{timestamp}.json"
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -169,86 +237,36 @@ class StateModelV2:
     def load(
             cls,
             profile: Profile,
+            llm: LLMModule,
             checkpoint_name: str,
             path: Optional[str] = None,
-            max_history: int = MAX_HISTORY
-    ) -> 'StateModelV2':
+            max_history: int = WORLD_MODEL_DEFAULT_CFG["MAX_HISTORY"]
+    ) -> 'StateModel':
+        """
+        Load a saved checkpoint from a JSON file and restore a StateModelV2 instance.
+
+        Args:
+            profile (Profile): The agent's profile object used to initialize the instance.
+            llm (LLMModule): LLM module instance used for processing input.
+            checkpoint_name (str): Name of the checkpoint file (without .json suffix).
+            path (Optional[str]): Custom full path to the checkpoint file. Defaults to None.
+            max_history (int): Maximum number of historical states to retain. Defaults to WORLD_MODEL_DEFAULT_CFG["MAX_HISTORY"].
+
+        Returns:
+            StateModelV2: An instance of StateModelV2 restored from the checkpoint.
+
+        Raises:
+            FileNotFoundError: If the specified checkpoint file does not exist.
+        """
         agent_name = profile.basic.name
         if path is None:
-            path = CHECK_POINT_DIR / agent_name / f"{checkpoint_name}.json"
+            path = WORLD_MODEL_DEFAULT_CFG["CHECKPOINT_DIR"] / agent_name / f"{checkpoint_name}.json"
         path = Path(path)
         if not path.exists():
             raise FileNotFoundError(f"[StateModelV2] Checkpoint not found: {path}")
         with open(path, "r") as f:
             raw = f.read()
         loaded = StateSchema.model_validate_json(raw)
-        instance = cls(profile, max_history=max_history)
+        instance = cls(profile,llm, max_history=max_history)
         instance.state = loaded
         return instance
-
-# ===================================================================
-#                             CLASS: StateModelRunnable
-# ===================================================================
-class StateModelRunnable(RunnableLambda):
-    def __init__(self, state_model: StateModelV2):
-        super().__init__(lambda state: state_model.extract_state_features(state).model_dump())
-
-# ===================================================================
-#                             CLASS: StateModel
-# ===================================================================
-class StateModel:
-    # ------------------------------------------------------------------ #
-    #                       Constructor
-    # ------------------------------------------------------------------ #
-    def __init__(
-            self,
-            profile: Profile,
-    ):
-        self.profile = profile
-        self.current_state = {
-            "agent_profile": {},
-            "task_context": {},
-            "external_inputs": [],
-            "feedback": []
-        }
-
-    # ------------------------------------------------------------------ #
-    #                       Public API Methods
-    # ------------------------------------------------------------------ #
-    def extract_state_features(self, perception_data: dict) -> dict:
-        self.current_state["agent_profile"] = {
-            "role": self.profile.basic.role,
-            "capabilities": self.profile.basic.capabilities,
-            "psych_traits": {
-                "cooperation": self.profile.psych.cooperation.value,
-                "risk_tolerance": self.profile.psych.risk_tolerance.value,
-                "exploration_rate": self.profile.psych.exploration_rate,
-                "communication": self.profile.psych.communication.value
-            }
-        }
-
-        if "self_state" in perception_data:
-            self.current_state["task_context"] = {
-                "role": perception_data["self_state"].get("role"),
-                "task_status": perception_data["self_state"].get("task_status"),
-                "current_action": perception_data["self_state"].get("current_action")
-            }
-        if "env_change" in perception_data:
-            self.current_state["task_context"].update({
-                "event": perception_data["env_change"].get("event"),
-                "location": perception_data["env_change"].get("location"),
-                "entities": perception_data["env_change"].get("entities")
-            })
-
-        for key in ["user_input", "agent_msg"]:
-            if key in perception_data:
-                self.current_state["external_inputs"].append(perception_data[key])
-
-        if "feedback" in perception_data:
-            self.current_state["feedback"].append(perception_data["feedback"])
-
-        return self.current_state
-
-    def update_state(self, observation) -> None:
-        self.current_state.update(observation)
-

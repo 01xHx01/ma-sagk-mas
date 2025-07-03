@@ -1,96 +1,95 @@
 {
-  "version": "v3.0",
   "graph": {
     "directed": true,
     "multigraph": false,
     "graph": {},
     "nodes": [
       {
-        "id": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+        "id": "a27a02b40d44fda49f96cc9dfe4c762a0e1a55c600f5e1192a3ecaa61bae8f05"
       },
       {
-        "id": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+        "id": "d697642465bea9a581a2f2ca3291940680289bffd80067d96be2438a4c965e40"
       },
       {
-        "id": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+        "id": "dbd3997973ec20879aa43d56f6969331f0a6df2ec2ee28f8d6ff92caa30c2009"
       },
       {
-        "id": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676"
+        "id": "16cf32b9830f448b3b728c967282c959ebe09dcc79be90ea3799b17e3062af41"
+      },
+      {
+        "id": "94326b1295dfb59a33bb102183462d9d9f3a6c9a1902cdf80f9ebe519f735204"
+      },
+      {
+        "id": "96619ea060aef4ecb5921a3693e22cc6238a021a7cc18381415e139268c67b60"
+      },
+      {
+        "id": "858b865c9785f3d9c35c7bea6ceeae58ef8dd4ac665161484e5cd2d3c705aa14"
+      },
+      {
+        "id": "7a447b8e070b77ccf311f1a414fbb9ba0b8fdd8f4dd298886fb4ae34ac77f39b"
       }
     ],
     "links": [
       {
-        "action": "start_work",
+        "action": "move",
         "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.9,
-          "reward": 5.0
+          "timestamp": "2025-06-29T21:39:26.536418+00:00",
+          "probability": 1.0,
+          "reward": 0.0
         },
-        "source": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b",
-        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
+        "source": "a27a02b40d44fda49f96cc9dfe4c762a0e1a55c600f5e1192a3ecaa61bae8f05",
+        "target": "d697642465bea9a581a2f2ca3291940680289bffd80067d96be2438a4c965e40"
       },
       {
-        "action": "pause",
+        "action": "move",
         "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.75,
-          "reward": -2.0
+          "timestamp": "2025-06-29T21:39:26.537418+00:00",
+          "probability": 1.0,
+          "reward": 0.0
         },
-        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
-        "target": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406"
+        "source": "d697642465bea9a581a2f2ca3291940680289bffd80067d96be2438a4c965e40",
+        "target": "16cf32b9830f448b3b728c967282c959ebe09dcc79be90ea3799b17e3062af41"
       },
       {
-        "action": "stop",
+        "action": "move",
         "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.95,
-          "reward": 2.0
+          "timestamp": "2025-06-29T21:39:26.537418+00:00",
+          "probability": 1.0,
+          "reward": 0.0
         },
-        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
-        "target": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+        "source": "dbd3997973ec20879aa43d56f6969331f0a6df2ec2ee28f8d6ff92caa30c2009",
+        "target": "94326b1295dfb59a33bb102183462d9d9f3a6c9a1902cdf80f9ebe519f735204"
       },
       {
-        "action": "error_detected",
+        "action": "move",
         "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.6,
-          "reward": -5.0
+          "timestamp": "2025-06-29T21:39:26.537418+00:00",
+          "probability": 1.0,
+          "reward": 0.0
         },
-        "source": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71",
-        "target": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676"
+        "source": "16cf32b9830f448b3b728c967282c959ebe09dcc79be90ea3799b17e3062af41",
+        "target": "96619ea060aef4ecb5921a3693e22cc6238a021a7cc18381415e139268c67b60"
       },
       {
-        "action": "resume",
+        "action": "move",
         "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.85,
-          "reward": 3.0
+          "timestamp": "2025-06-29T21:39:26.538416+00:00",
+          "probability": 1.0,
+          "reward": 0.0
         },
-        "source": "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406",
-        "target": "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71"
-      },
-      {
-        "action": "reset",
-        "metadata": {
-          "timestamp": "2025-06-24T19:07:39.111692+00:00",
-          "version": "v3.0",
-          "probability": 0.7,
-          "reward": 1.0
-        },
-        "source": "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676",
-        "target": "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b"
+        "source": "858b865c9785f3d9c35c7bea6ceeae58ef8dd4ac665161484e5cd2d3c705aa14",
+        "target": "7a447b8e070b77ccf311f1a414fbb9ba0b8fdd8f4dd298886fb4ae34ac77f39b"
       }
     ]
   },
   "state_id_map": {
-    "1f85b2d99396a9bca013a90073f2b46729100e379d82cf176fd4c07210b9df3b": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"idle\"}}",
-    "1307309ae9204f1e857f94cec6bd51e2368ac16e1c8786e11793b594d711ef71": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"working\"}}",
-    "ea3567fc0b5690ab89e316d4e40e9ce39f1d4e2dff51b68f734d92317ee3f406": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"paused\"}}",
-    "e786c5b9ee7687b68d97a6f8917106c82ac1b8780af54495b164e4f02e337676": "{\"agent_profile\": {}, \"ext_knowledge\": [], \"external_inputs\": [], \"feedback\": [], \"meta\": {\"agent_name\": \"unknown\"}, \"task_context\": {\"current_action\": null, \"entities\": null, \"event\": null, \"location\": null, \"pause_reason\": null, \"role\": \"loader\", \"task_status\": \"error\"}}"
+    "a27a02b40d44fda49f96cc9dfe4c762a0e1a55c600f5e1192a3ecaa61bae8f05": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z1\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "d697642465bea9a581a2f2ca3291940680289bffd80067d96be2438a4c965e40": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z2\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "dbd3997973ec20879aa43d56f6969331f0a6df2ec2ee28f8d6ff92caa30c2009": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z3\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "16cf32b9830f448b3b728c967282c959ebe09dcc79be90ea3799b17e3062af41": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z4\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "94326b1295dfb59a33bb102183462d9d9f3a6c9a1902cdf80f9ebe519f735204": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"OUTLET_LEFT\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "96619ea060aef4ecb5921a3693e22cc6238a021a7cc18381415e139268c67b60": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":null,\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"OUTLET_RIGHT\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "858b865c9785f3d9c35c7bea6ceeae58ef8dd4ac665161484e5cd2d3c705aa14": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":\"running\",\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z1\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}",
+    "7a447b8e070b77ccf311f1a414fbb9ba0b8fdd8f4dd298886fb4ae34ac77f39b": "{\"meta\":{\"agent_name\":\"DemoAgent\"},\"agent_profile\":{\"basic\":{\"name\":\"DemoAgent\",\"role\":\"industrial_operator\",\"capabilities\":[\"detect\",\"sort\",\"feed bottles\"],\"description\":\"An agent responsible for operating and monitoring an industrial bottle line.\"},\"psych\":{\"cooperation\":\"cooperative\",\"risk_tolerance\":\"medium\",\"exploration_rate\":0.6,\"communication\":\"friendly\",\"privacy_keywords\":[\"secret\",\"token\",\"passwd\",\"auth\",\"confidential\"]},\"relations\":[]},\"task_context\":{\"role\":null,\"task_id\":null,\"task_status\":\"running\",\"pause_reason\":null,\"current_action\":null,\"event\":null,\"location\":\"Z2\",\"entities\":null},\"environment_layout\":{\"layout_type\":\"industrial_line\",\"zones\":[{\"zone_id\":\"Z1\",\"description\":\"Bottle feed area\",\"devices\":[\"Detector the Belt\",\"Bottle sensor\",\"Switch with drive\"],\"entry_points\":[\"ENTRY_1\"],\"exit_points\":[\"Z2\"]},{\"zone_id\":\"Z2\",\"description\":\"Barcode scanner and diverter zone\",\"devices\":[\"Barcode scanner\",\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z1\"],\"exit_points\":[\"Z3\",\"Z4\"]},{\"zone_id\":\"Z3\",\"description\":\"Sorting zone left\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_LEFT\"]},{\"zone_id\":\"Z4\",\"description\":\"Sorting zone right\",\"devices\":[\"Light barriers\",\"Switch with drive\"],\"entry_points\":[\"Z2\"],\"exit_points\":[\"OUTLET_RIGHT\"]}],\"conveyor_paths\":[{\"from\":\"ENTRY_1\",\"to\":\"Z1\",\"direction\":\"forward\"},{\"from\":\"Z1\",\"to\":\"Z2\",\"direction\":\"forward\"},{\"from\":\"Z2\",\"to\":\"Z3\",\"direction\":\"left\"},{\"from\":\"Z2\",\"to\":\"Z4\",\"direction\":\"right\"},{\"from\":\"Z3\",\"to\":\"OUTLET_LEFT\",\"direction\":\"forward\"},{\"from\":\"Z4\",\"to\":\"OUTLET_RIGHT\",\"direction\":\"forward\"}],\"sensors\":[{\"id\":\"S1\",\"type\":\"Bottle sensor\",\"location\":\"Z1\"},{\"id\":\"S2\",\"type\":\"Barcode scanner\",\"location\":\"Z2\"},{\"id\":\"S3\",\"type\":\"Light barrier\",\"location\":\"Z3\"},{\"id\":\"S4\",\"type\":\"Light barrier\",\"location\":\"Z4\"}],\"actuators\":[{\"id\":\"A1\",\"type\":\"Switch with drive\",\"location\":\"Z1\"},{\"id\":\"A2\",\"type\":\"Switch with drive\",\"location\":\"Z2\"},{\"id\":\"A3\",\"type\":\"Switch with drive\",\"location\":\"Z3\"},{\"id\":\"A4\",\"type\":\"Switch with drive\",\"location\":\"Z4\"}],\"robot_position\":[0,0],\"target_positions\":[[\"OUTLET_LEFT\"],[\"OUTLET_RIGHT\"]],\"obstacles\":[]}}"
   }
 }

@@ -23,17 +23,20 @@ from neo4j_graphrag.retrievers import VectorRetriever
 from neo4j_graphrag.types import EntityType
 
 # ========== Internal Application Modules ==========
-from .constants import (LOG_DIR,
-                        NEO4J_URI,
-                        NEO4J_USER,
-                        NEO4J_PASSWORD,
-                        SCENARIO_MEMORY_DEFAULT_CFG,
-                        )
-from .event_record import EventRecord
+from config import (
+    LOG_DIR,
+    ENV,
+    SCENARIO_MEMORY_DEFAULT_CFG
+)
+from .memory_item import MemoryItem
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
+NEO4J_URI=ENV['NEO4J_URI']
+NEO4J_USER=ENV['NEO4J_USERNAME']
+NEO4J_PASSWORD=ENV['NEO4J_PASSWORD']
+
 os.makedirs(LOG_DIR, exist_ok=True)
 logging.basicConfig(
     filename=os.path.join(LOG_DIR, "scenario_memory.log"),
@@ -130,7 +133,7 @@ class ScenarioMemory:
 
     def ingest_context(
         self,
-        task_output: Tuple[List[EventRecord], str],
+        task_output: Tuple[List[MemoryItem], str],
         *,
         context_label: str = "default",
         semantic_type: str = SCENARIO_MEMORY_DEFAULT_CFG["DEFAULT_SEMANTIC_TYPE"],
@@ -145,33 +148,35 @@ class ScenarioMemory:
         chunks = self._split_text(formatted)
         uuids: List[str] = []
         for chunk in chunks:
-            evt = EventRecord(task_id=traj[0].task_id,
-                              agent_id=traj[0].agent_id,
-                              type="context_chunk",
-                              content=chunk,
-                              context=context_label,
-                              )
-            uuid_str = self.add(evt, semantic_type=semantic_type)
+            item = MemoryItem(
+                agent_id=traj[0].agent_id,
+                task_id=traj[0].task_id,
+                episodic_id=traj[0].episodic_id,
+                type="context_chunk",
+                content=chunk,
+                context=context_label,
+            )
+            uuid_str = self.add(item, semantic_type=semantic_type)
             uuids.append(uuid_str)
         logger.info("ingest_context: %d chunks ingested into space '%s'", len(uuids), semantic_type)
         return uuids
 
     def ingest_trace(
             self,
-            traj: List[EventRecord],
+            traj: List[MemoryItem],
             *,
             semantic_type: str = SCENARIO_MEMORY_DEFAULT_CFG["DEFAULT_SEMANTIC_TYPE"],
     ) -> List[str]:
         """Ingest entire EventRecord trace into graph + vector index."""
         uuids: List[str] = []
-        for evt in traj:
-            uuid_str = self.add(evt, semantic_type=semantic_type)
+        for item in traj:
+            uuid_str = self.add(item, semantic_type=semantic_type)
             uuids.append(uuid_str)
         logger.info("ingest_trace: %d records ingested into space '%s'", len(uuids), semantic_type)
         return uuids
 
     def add(self,
-            event: EventRecord,
+            item: MemoryItem,
             *,
             semantic_type: str = SCENARIO_MEMORY_DEFAULT_CFG["DEFAULT_SEMANTIC_TYPE"],
             ) -> str:
@@ -181,7 +186,7 @@ class ScenarioMemory:
         if semantic_type not in self.embedding_spaces:
             self.register_space(semantic_type)
 
-        obs_txt = event.content.strip()
+        obs_txt = item.content.strip()
         if not obs_txt:
             logger.warning("add: empty observation skipped")
             return "empty‑string"
@@ -190,7 +195,7 @@ class ScenarioMemory:
         embedding_property = self.embedding_spaces[semantic_type]
         vector: List[float] = self.embedder.embed_query(obs_txt)
 
-        similar = self.query(obs_txt, context=event.context, k=3)
+        similar = self.query(obs_txt, context=item.context, k=3)
         for t in similar.get("context_chunks", []):
             if obs_txt == t.strip():
                 logger.info("add: duplicate observation skipped: '%s'", obs_txt[:60])
@@ -235,15 +240,15 @@ class ScenarioMemory:
         with self.driver.session() as s:
             record = s.run(
                 cypher,
-                ctx=event.context,
+                ctx=item.context,
                 uuid=new_uuid,
-                task_id=event.task_id,
-                agent_id=event.agent_id,
-                type=event.type,
-                tool=event.tool,
-                args=json.dumps(event.args or {}),
-                result=event.result,
-                meta=json.dumps(event.meta or {}),
+                task_id=item.task_id,
+                agent_id=item.agent_id,
+                type=item.type,
+                tool=item.tool,
+                args=json.dumps(item.args or {}),
+                result=item.result,
+                meta=json.dumps(item.meta or {}),
                 obs=obs_txt,
                 ts=datetime.now(timezone.utc).isoformat(),
             ).single()

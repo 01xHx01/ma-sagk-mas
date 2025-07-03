@@ -24,6 +24,9 @@ from agents_modules.perception.perception import PerceptionModule
 # ===================================================================
 #                             UTILS & TYPES
 # ===================================================================
+test_input = """
+Operator command: Adjust production line 3 speed to 80% due to overheating detected in zone B.
+"""
 
 # ===================================================================
 #                             CLASS: ClassName

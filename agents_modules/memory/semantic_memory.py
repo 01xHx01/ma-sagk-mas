@@ -14,8 +14,8 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
 # ========== Internal Application Modules ==========
-from .constants import SEMANTICS_MEMORY_DEFAULT_CFG, LOG_DIR
-from .event_record import EventRecord
+from config import SEMANTICS_MEMORY_DEFAULT_CFG, LOG_DIR
+from .memory_item import MemoryItem
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -41,9 +41,11 @@ class SemanticMemory:
     # ------------------------------------------------------------------ #
     #                       Constructor
     # ------------------------------------------------------------------ #
-    def __init__(self,
-                 model_name=SEMANTICS_MEMORY_DEFAULT_CFG["vector_model"],
-                 db_path = SEMANTICS_MEMORY_DEFAULT_CFG["semantic_db"]):
+    def __init__(
+            self,
+            model_name=SEMANTICS_MEMORY_DEFAULT_CFG["vector_model"],
+            db_path = SEMANTICS_MEMORY_DEFAULT_CFG["semantic_db"]
+    ):
         """
         Initialize SemanticMemory instance with FAISS backend.
         Load existing index if present.
@@ -65,34 +67,70 @@ class SemanticMemory:
     # ------------------------------------------------------------------ #
 
     # ---------- write ----------
-    def add(self,
-            event: EventRecord,
-            ) -> None:
-        existing = self.query(event.content, k=1)
+    @staticmethod
+    def _build_meta_from_item(item: MemoryItem) -> Dict[str, Any]:
+        meta = {
+            "agent_id": item.agent_id,
+            "task_id": item.task_id,
+            "episodic_id": item.episodic_id,
+            "context": item.context,
+            "ts": item.ts,
+            "tool": item.tool,
+            "args": item.args,
+            "result": item.result,
+            "source": item.source,
+            "status": item.status,
+            "feedback_type": item.feedback_type,
+            "confidence": item.confidence,
+            "entity": item.entity,
+            "layer": item.layer,
+            "access": item.access,
+            "lambdas": item.lambdas,
+            "mus": item.mus,
+            "quality_score": item.quality_score,
+            "privacy_score": item.privacy_score,
+            "value_score": item.value_score,
+            "relevance_score": item.relevance_score,
+            "forget_score": item.forget_score,
+            "retain_score": item.retain_score,
+            **item.meta
+        }
+        return meta
+
+    def add(
+            self,
+            item: MemoryItem
+    ) -> None:
+        existing = self.query(item.content, k=1)
         if existing and existing[0]["score"] > SEMANTICS_MEMORY_DEFAULT_CFG["SIMILARITY_THRESHOLD"]:
-            logger.info(f"Skipped adding duplicate event: task_id={event.task_id}")
+            logger.info(f"Skipped adding duplicate event: task_id={item.task_id}")
             return
-        text = event.content
-        meta = event.meta or {}
+
+        text = item.content
+        meta = self._build_meta_from_item(item)
         merged_meta = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_META"].copy()
         merged_meta.update(meta)
-        if merged_meta["timestamp"] is None:
-            merged_meta["timestamp"] = datetime.now(timezone.utc).isoformat()
+
+        if merged_meta["ts"] is None:
+            merged_meta["ts"] = datetime.now(timezone.utc).isoformat()
+
         doc = Document(page_content=text,
                        metadata=meta)
+
         if self.index is None:
             self.index = FAISS.from_documents([doc],
                                               self.embedding)
-            logger.info(f"Created new FAISS index with first document: task_id={event.task_id}")
+            logger.info(f"Created new FAISS index with first document: task_id={item.task_id}")
         else:
             self.index.add_documents([doc])
-            logger.info(f"Added document to existing FAISS index: task_id={event.task_id}")
+            logger.info(f"Added document to existing FAISS index: task_id={item.task_id}")
 
     # ---------- retrieve ----------
-    def query(self,
-              query: str,
-              k: int = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_QUERY_TOP_K"],
-              ) -> List[Dict[str, Any]]:
+    def query(
+            self,
+            query: str,
+            k: int = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_QUERY_TOP_K"],
+    ) -> List[Dict[str, Any]]:
         """
         Query top-k most similar records from semantic memory.
         """

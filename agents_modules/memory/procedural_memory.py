@@ -9,8 +9,8 @@ import logging
 from typing import Any, Dict, List
 
 # ========== Internal Application Modules ==========
-from .event_record import EventRecord
-from .constants import PROCEDURE_MEMORY_DEFAULT_CFG, LOG_DIR
+from .memory_item import MemoryItem
+from config import PROCEDURE_MEMORY_DEFAULT_CFG, LOG_DIR
 
 # ===================================================================
 #                             Environment & default constants
@@ -57,17 +57,17 @@ class ProceduralMemory:
     #                       IO
     # ------------------------------------------------------------------ #
     def add(self,
-            event: EventRecord
+            item: MemoryItem
             ) -> None:
         """
         record should at minimum contain:
             { "tool": str, "args": {...}, "ts": float, "result": Any }
         """
         record = {
-            "tool": event.tool or "",
-            "args": event.args or {},
-            "result": event.result or "",
-            "ts": event.ts,
+            "tool": item.tool or "",
+            "args": item.args or {},
+            "result": item.result or "",
+            "ts": item.ts,
         }
         hits = self.query(record["tool"], k=PROCEDURE_MEMORY_DEFAULT_CFG["QUERY_DEFAULT_TOP_K"])
         for r in hits:

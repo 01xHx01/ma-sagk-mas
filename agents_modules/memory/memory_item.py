@@ -20,21 +20,25 @@ class MemoryItem(BaseModel):
     """
 
     # ---------- General Context ----------
-    task_id: str = Field(
-        ...,
-        description="Task/session ID",
-    )
     agent_id: str = Field(
         ...,
         description="Executing agent name",
         json_schema_extra={"example": "robot_arm_1"}
+    )
+    task_id: str = Field(
+        ...,
+        description="Task/session ID",
+    )
+    episodic_id: Optional[str] = Field(
+        None,
+        description="Episodic grouping ID",
+        json_schema_extra={"example": "task_001_1"}
     )
     type: str = Field(
         ...,
         description="Event type: e.g. dialogue, tool_call, feedback",
         json_schema_extra={"example": "control_action"}
     )
-
     content: str = Field(
         ...,
         description="Main content summary",
@@ -101,13 +105,8 @@ class MemoryItem(BaseModel):
         0,
         description="Access count (read/use frequency)",
     )
-    episodic_id: Optional[str] = Field(
-        None,
-        description="Episodic grouping ID",
-        json_schema_extra={"example": "task_001_1"}
-    )
 
-    # ==== Scoring Parameters ====
+    # ---------- Scoring Parameters ----------
     lambdas: Tuple[float, float, float] = Field(
         default=(0.001, 1.0, 0.1),
         description="Forget parameters"
@@ -142,6 +141,7 @@ class MemoryItem(BaseModel):
         description="Retention tendency (higher = more valuable)"
     )
 
+    # ---------- Other supplementary fields ----------
     meta: Dict[str, Any] = Field(
         default_factory=dict,
         json_schema_extra={"example": {"importance": 0.9}}

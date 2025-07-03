@@ -2,9 +2,16 @@
   "default": {
     "cot": 1.0,
     "tot": 1.0,
-    "verify": 1.0,
-    "react": 1.0,
-    "best_of_n": 1.0,
-    "multi_chain_compare": 1.0
+    "dspy_cot": 1.0,
+    "dspy_react": 1.0,
+    "dspy_verify": 1.0,
+    "dspy_bon": 1.0,
+    "dspy_mcc": 1.0,
+    "cotLC": 1.0,
+    "totLC": 1.0,
+    "reactLC": 1.0,
+    "verifyLC": 1.0,
+    "self_consistencyLC": 1.0,
+    "multi_promptLC": 1.0
   }
 }

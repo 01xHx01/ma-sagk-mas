@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "agent_name": "DemoAgent"
+  },
+  "agent_profile": {
+    "name": "DemoAgent",
+    "capabilities": [
+      "detect",
+      "sort",
+      "feed bottles"
+    ],
+    "role": "industrial_operator"
+  },
+  "task_context": {
+    "role": "industrial_operator",
+    "task_id": "task_demo_001",
+    "task_status": "paused",
+    "pause_reason": "user_requested",
+    "current_action": "feeding bottles",
+    "event": "bottle_detected",
+    "location": "zone_1",
+    "entities": [
+      "bottle_001"
+    ]
+  },
+  "environment_layout": {}
+}

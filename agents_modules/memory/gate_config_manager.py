@@ -9,8 +9,10 @@ import logging
 from typing import Any, Dict, Optional
 
 # ========== Internal Application Modules ==========
-from .constants import (LOG_DIR,
-                        MEMORY_GATE_DEFAULT_CFG)
+from config import (
+    LOG_DIR,
+    MEMORY_GATE_DEFAULT_CFG
+)
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

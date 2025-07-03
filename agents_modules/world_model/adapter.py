@@ -11,176 +11,147 @@
 # ===================================================================
 
 # ========== Standard Library ==========
+import json
 import time
 from typing import Optional
+from pydantic import BaseModel, Field
 
 # ========== Third-Party Packages ==========
+from langchain.output_parsers import PydanticOutputParser
+from langchain.prompts import PromptTemplate
 
 # ========== Internal Application Modules ==========
+from config import WORLD_MODEL_DEFAULT_CFG, COGNITION_ADAPTER_PROMPT
 from .event_bus import EventBus
-from .world_model_base import WorldModelBase
-from .constants import SAVE_THRESHOLD_TRANSITION
-from .state_model import StateModelV2
-from .transition_model import TransitionModelV3
+from .state_model import StateSchema, StateModel
+from .transition_model import TransitionModel
 from agents_modules.memory.memory_base import MemoryModule
-
-# ===================================================================
-#                             ENVIRONMENT & INITIALIZATION
-# ===================================================================
-
-# ===================================================================
-#                             UTILS
-# ===================================================================
+from agents_modules.memory.memory_item import MemoryItem
 
 # ===================================================================
 #                             CLASS: CognitionAdapter
 # ===================================================================
+
+# ========== Define Pydantic schema ==========
+class AdjustTransition(BaseModel):
+    adjust_type: str = Field(description="Type of adjustment: probability, reward, or disable")
+    value: float = Field(description="Adjustment value")
+
+class MetaInfo(BaseModel):
+    source_state: dict
+    target_state: dict
+
+class CognitionReflection(BaseModel):
+    adjust_transition: AdjustTransition
+    meta: MetaInfo
+
+# ========== CognitionAdapter ==========
 class CognitionAdapter:
-    def __init__(self, world_model):
+    def __init__(self, world_model=None):
         self.world_model = world_model
 
     def insert_prediction(self, current_state: dict, planned_action: str) -> dict:
-        """Insert World Model prediction into cognition/planning loop."""
-        predicted_state = self.world_model.predict_future(current_state, planned_action)
-        return predicted_state
+        """Hook: Insert World Model prediction into cognition/planning loop."""
+        print("[CognitionAdapter] insert_prediction hook called.")
+        return {}
+
+    @staticmethod
+    def convert_reflection_to_correction(
+            reflection_item: MemoryItem,
+            llm
+    ) -> dict:
+        """
+        Use an external LLM with LangChain Pydantic parser to generate a strict cognition_reflection structure.
+        """
+        print("[CognitionAdapter] convert_reflection_to_correction using LangChain parser.")
+
+        if reflection_item.type != "reflection":
+            return {}
+
+        try:
+            data = json.loads(reflection_item.content)
+        except Exception as e:
+            print(f"[Adapter] Failed to parse reflection content: {e}")
+            return {}
+
+        # Create parser
+        parser = PydanticOutputParser(pydantic_object=CognitionReflection)
+
+        # Create prompt
+        prompt_template = COGNITION_ADAPTER_PROMPT
+        prompt = PromptTemplate(
+            template=prompt_template,
+            input_variables=["reflection"],
+            partial_variables={"format_instructions": parser.get_format_instructions()},
+        )
+
+        full_prompt = prompt.format_prompt(reflection=json.dumps(data, ensure_ascii=False)).to_string()
+
+        try:
+            llm_output = llm.invoke(full_prompt)
+            parsed = parser.parse(llm_output.content)
+            return parsed.model_dump()
+        except Exception as e:
+            print(f"[Adapter] LLM or parser failed: {e}")
+            return {}
 
     def apply_feedback(self, feedback_data: dict) -> None:
-        """Apply feedback from cognition reflection to a world model."""
-        self.world_model.correct_model(feedback_data)
+        """Hook: Apply feedback from cognition reflection to World Model."""
+        print("[CognitionAdapter] apply_feedback hook called.")
+        pass
 
 # ===================================================================
 #                             CLASS: MemoryAdapter
 # ===================================================================
 class MemoryAdapter:
-    def __init__(
-            self,
-            memory_system: MemoryModule,
-            event_bus: Optional[EventBus] = None,
-    ):
+    def __init__(self, memory_system=None, event_bus=None):
         self.memory = memory_system
         self.event_bus = event_bus
 
-    def save_state(
-            self,
-            state: dict,
-            use_task_scope: bool = True
-    ) -> None:
-        task_id = state.get("task_context", {}).get("task_id", "unknown_task")
+    def save_state(self, state, use_task_scope: bool = True) -> None:
+        """Hook: Save state to memory system."""
+        print("[MemoryAdapter] save_state hook called.")
+        pass
 
-        if use_task_scope:
-            wm = self.memory.start_task(task_id)
-            wm.add_scratchpad(str(state))
-        else:
-            event = {
-                "task_id": task_id,
-                "type": "world_state",
-                "content": str(state),
-                "meta": {}
-            }
-            self.memory.write_event(event)
+    def save_transition(self, transition_data: dict, score: float = 1.0, use_task_scope: bool = True) -> None:
+        """Hook: Save transition data to memory system."""
+        print("[MemoryAdapter] save_transition hook called.")
+        pass
 
-        if self.event_bus:
-            self.event_bus.fire('world_state_saved', {
-                "task_id": task_id,
-                "content": str(state)
-            })
+    def load_recent_states(self, top_k: int = 5) -> list:
+        """Hook: Load recent states from memory."""
+        print("[MemoryAdapter] load_recent_states hook called.")
+        return []
 
-    def save_transition(
-            self,
-            transition_data: dict,
-            score: float = 1.0,
-            use_task_scope: bool = True,
-    ) -> None:
-        task_id = transition_data.get("source_state", {}).get("task_context", {}).get("task_id", "unknown_task")
-        if score >= SAVE_THRESHOLD_TRANSITION:
-            if use_task_scope:
-                wm = self.memory.start_task(task_id)
-                wm.add_scratchpad(str(transition_data))
-            else:
-                event = {
-                    "task_id": task_id,
-                    "type": "state_transition",
-                    "content": str(transition_data),
-                    "score": score,
-                    "meta": transition_data.get("metadata", {})
-                }
-                self.memory.write_event(event)
+    def load_recent_transitions(self, top_k: int = 5) -> list:
+        """Hook: Load recent transitions from memory."""
+        print("[MemoryAdapter] load_recent_transitions hook called.")
+        return []
 
-            if self.event_bus:
-                self.event_bus.fire('high_value_transition_saved', {
-                    "task_id": task_id,
-                    "content": str(transition_data)
-                })
+    def replay_states_to_state_model(self, state_model, top_k: int = 50):
+        """Hook: Replay recent states to StateModel."""
+        print("[MemoryAdapter] replay_states_to_state_model hook called.")
+        pass
 
-    def load_recent_states(
-            self,
-            top_k: int = 5
-    ) -> list:
-        return self.memory.retrieve_semantic("world_state", top_k=top_k)
-
-    def load_recent_transitions(
-            self,
-            top_k: int = 5
-    ) -> list:
-        return self.memory.retrieve_scenario("state_transition", top_k=top_k)
-
-    def replay_states_to_state_model(
-            self,
-            state_model: StateModelV2,
-            top_k: int = 50
-    ):
-        states = self.load_recent_states(top_k)
-        for item in states:
-            state_model.update_state(eval(item.get("content", "{}")))
-
-    def replay_transitions_to_transition_model(
-            self,
-            transition_model: TransitionModelV3,
-            top_k: int = 100):
-        transitions = self.load_recent_transitions(top_k)
-        for item in transitions:
-            t_data = eval(item.get("content", "{}"))
-            transition_model.record_transition(
-                t_data.get("source_state", {}),
-                t_data.get("action", "unknown"),
-                t_data.get("target_state", {})
-            )
-
-# ===================================================================
-#                             CLASS: PerceptionAdapter
-# ===================================================================
-class PerceptionAdapter:
-    def __init__(self, perception_module):
-        self.perception = perception_module
-
-    def get_abstract_state(self, raw_input) -> dict:
-        """Run perception module and return abstract state."""
-        perception_output = self.perception(raw_input)
-        return perception_output.get("events", {})
+    def replay_transitions_to_transition_model(self, transition_model, top_k: int = 100):
+        """Hook: Replay transitions to TransitionModel."""
+        print("[MemoryAdapter] replay_transitions_to_transition_model hook called.")
+        pass
 
 # ===================================================================
 #                             CLASS: ProfileAdapter
 # ===================================================================
 class ProfileAdapter:
-    def __init__(self, memory_system, event_bus=None):
+    def __init__(self, memory_system=None, event_bus=None):
         self.memory = memory_system
         self.event_bus = event_bus
 
     def save_profile(self, profile, agent_id: str) -> None:
-        profile_text = profile.build_system_prompt()
-        item = {
-            "type": "agent_profile",
-            "content": profile_text,
-            "metadata": {
-                "agent_id": agent_id,
-                "timestamp": time.time()
-            }
-        }
-        self.memory.add_dialogue(item, )
-        if self.event_bus:
-            self.event_bus.fire('agent_profile_saved', item)
+        """Hook: Save agent profile to memory."""
+        print("[ProfileAdapter] save_profile hook called.")
+        pass
 
     def load_profile(self, agent_id: str) -> list:
-        # Simple query for demonstration purposes
-        results = self.memory.retrieve("agent_profile", top_k=5)
-        return [item for item in results if item.get("metadata", {}).get("agent_id") == agent_id]
+        """Hook: Load agent profile from memory."""
+        print("[ProfileAdapter] load_profile hook called.")
+        return []

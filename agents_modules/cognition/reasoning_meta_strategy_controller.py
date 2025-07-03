@@ -11,13 +11,13 @@ from collections import defaultdict
 from typing import Dict, Any
 from copy import deepcopy
 
-STRATEGY_CONFIG_PATH = "meta_strategy.json"
+STRATEGY_CONFIG_PATH = "reasoning_meta_strategy.json"
 
 # ===================================================================
 #                             CLASS: StrategyMetaController
 # ===================================================================
 
-class StrategyMetaController:
+class ReasoningStrategyMetaController:
     """
     * Maintain context → reasoner probability map.
     * Support UCB1 exploration + decay.
@@ -26,7 +26,7 @@ class StrategyMetaController:
     def __init__(self,
                  llm,
                  reasoner_map: Dict[str, type],
-                 cfg_path: str = "meta_strategy.json",
+                 cfg_path: str = "reasoning_meta_strategy.json",
                  default_weight: float = 1.0):
         self.llm = llm
         self.reasoner_map = reasoner_map
@@ -152,14 +152,27 @@ class StrategyMetaController:
             weights[strategy] *= decay_factor
         self._save_cfg()
 
-    def feedback_from_reflection(self, strategy: str, reflection_meta: Dict[str, Any], base_reward: float = 0.1):
+    def feedback_from_reflection(
+            self,
+            strategy: str,
+            reflection_meta: Dict[str, Any],
+            base_reward: float = 0.1
+    ):
         dyn_reward = self.compute_dynamic_reward(strategy, base=base_reward)
         dyn_penalty = self.compute_dynamic_penalty(strategy, base=base_reward)
 
-        self.update_reward(strategy, dyn_reward if reflection_meta.get("success", False) else -dyn_penalty)
+        self.update_reward(
+            strategy,
+            dyn_reward
+            if reflection_meta.get("success", False) else -dyn_penalty
+        )
 
         suggested = reflection_meta.get("suggested_strategy")
         if suggested and suggested != strategy:
+            if suggested not in self.cfg[self.current_context]:
+                print(f"[Feedback] Strategy '{suggested}' not found in current context; adding dynamically.")
+                self.cfg[self.current_context][suggested] = self.default_weight
+                self._save_cfg()
             self.reinforce(suggested, amount=dyn_reward)
 
         if not reflection_meta.get("success", False):

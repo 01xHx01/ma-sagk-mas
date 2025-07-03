@@ -1,99 +1,94 @@
+# ===================================================================
+#                             IMPORTS
+# ===================================================================
 
-# action_system_base.py
+# ========== Standard Library ==========
 
-from .nodes.planner_node import planner_node
-from .nodes.action_node import action_node
-from .nodes.reflexion_node import reflexion_node
-from .nodes.tool_use_node import tool_use_node
+# ========== Third-Party Packages ==========
 
+# ========== Internal Application Modules ==========
+
+# ===================================================================
+#                             Environment & default constants
+# ===================================================================
+
+# ===================================================================
+#                              UTILS & TYPES
+# ===================================================================
+
+# ===================================================================
+#                             CLASS: ActionSystem
+# ===================================================================
 class ActionSystem:
-    def __init__(
-            self,
-            memory,
-            world_model,
-            transition_model,
-            correction_model,
-            cognition_module,
-            planner,
-            reasoner,
-            perception):
-        self.memory = memory
-        self.world_model = world_model
-        self.transition_model = transition_model
-        self.correction_model = correction_model
-        self.cognition_module = cognition_module
-        self.planner = planner
-        self.reasoner = reasoner
-        self.perception = perception
+    def __init__(self, toolkit=None, action_registry=None):
+        """Initialize the ActionSystem, which integrates action nodes and tool nodes.
 
-    def run_task(
-            self,
-            task_id: str,
-            goal: str,
-            toolkit=None):
-        print(f"=== Starting task: {task_id} ===")
-        self.memory.start_task(task_id)
-        self.world_model.reset_state()
+        Args:
+            toolkit (Optional[dict]): A dictionary of available tools. Defaults to an empty dict.
+            action_registry (Optional[dict]): A dictionary of registered actions, potentially hierarchical. Defaults to an empty dict.
+        """
+        self.toolkit = toolkit or {}
+        self.action_registry = action_registry or {}
 
-        # Perceive initial state
-        perception_data = self.perception.capture_initial()
-        print(f"[Perception] Data: {perception_data}")
-        
-        features = self.world_model.extract_state_features(perception_data)
-        self.world_model.update_state(features)
+    @staticmethod
+    def create_actions_from_capabilities(capabilities: list[str]) -> dict:
+        actions = {}
 
-        # PlannerNode
-        plan = planner_node(self.planner, self.cognition_module, self.memory, goal)
-        print(f"[PlannerNode] Plan: {plan}")
+        for cap in capabilities:
+            def action_fn(**kwargs):
+                print(f"⚡️ [Action] Performing capability: {cap} with params: {kwargs}")
+                return f"{cap.capitalize()} action executed with params {kwargs}"
 
-        state = {
-            "goal": goal,
-            "plan": plan,
-            "step": 0,
-            "reflexion_triggered": False
-        }
+            actions[cap] = (lambda cap=cap: lambda **kwargs: action_fn(**kwargs))()
 
-        # Main loop
-        print("=== Action Loop start ===")
-        while state["step"] < len(plan):
-            current_action = state["plan"][state["step"]]
-            print(f"[Loop] Step {state['step']} - Action: {current_action}")
+        return actions
 
-            # ActionNode
-            result = action_node(
-                current_action,
-                self.cognition_module,
-                self.memory,
-                self.world_model,
-                self.transition_model,
-                self.correction_model
-            )
-            print(f"[ActionNode] Result: {result}")
+    def execute_action(self, action_step: str, params: dict = None) -> dict:
+        """Execute a specific action by looking it up in the action registry and invoking it.
 
-            # ToolUseNode - 示例模拟请求
-            tool_requests = [
-                {"tool": "search_tool", "params": {"query": f"Info about {current_action}"}},
-                {"tool": "weather_tool", "params": {"location": "Shanghai"}}
-            ]
+        Args:
+            action_step (str): The name of the action to execute.
+            params (dict, optional): A dictionary of parameters to pass to the action. Defaults to None.
 
-            if toolkit:
-                tool_results = tool_use_node(
-                    toolkit,
-                    self.memory,
-                    self.world_model,
-                    state["step"],
-                    tool_requests
-                )
-                print(f"[ToolUseNode] Results: {tool_results}")
+        Returns:
+            dict: A result dictionary containing a success flag and either the output or an error message.
+        """
+        print(f"[ActionSystem] Executing action: {action_step} with params: {params}")
 
-            # ReflexionNode
-            reflexion_triggered = reflexion_node(self.memory, self.cognition_module, state["step"])
-            print(f"[ReflexionNode] reflexion_triggered: {reflexion_triggered}")
+        if action_step in self.action_registry:
+            try:
+                result_data = self.action_registry[action_step](**(params or {}))
+                result = {"success": True, "output": result_data}
+            except Exception as e:
+                result = {"success": False, "error": str(e)}
+        else:
+            result = {"success": False, "error": "Action not found in registry"}
 
-            state["reflexion_triggered"] = reflexion_triggered
+        return result
 
-            state["step"] += 1
+    def use_tools(self, tool_requests: list) -> list:
+        """Call and execute a set of tools from the toolkit.
 
-        self.memory.complete_task(task_id, summarize=True)
-        self.memory.clear()
-        print(f"=== Task {task_id} completed ===")
+        Args:
+            tool_requests (list): A list of tool request dictionaries. Each dictionary should contain a "tool" key and optional "params" key.
+
+        Returns:
+            list: A list of result dictionaries for each tool invocation, containing tool name, parameters, and either result or error message.
+        """
+        print(f"[ActionSystem] Using tools: {tool_requests}")
+
+        results = []
+        for tool_req in tool_requests:
+            tool_name = tool_req.get("tool")
+            params = tool_req.get("params", {})
+
+            if tool_name in self.toolkit:
+                try:
+                    result = self.toolkit[tool_name](**params)
+                    results.append({"tool": tool_name, "params": params, "result": result})
+                except Exception as e:
+                    results.append({"tool": tool_name, "params": params, "error": str(e)})
+            else:
+                results.append({"tool": tool_name, "params": params, "error": "Tool not found"})
+
+        return results

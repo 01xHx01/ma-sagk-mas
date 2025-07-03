@@ -7,7 +7,7 @@ import re # Regular expression module for string processing
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Dict, List, Union, Optional # Modules for type annotations
+from typing import Dict, List, Union, Optional, Any # Modules for type annotations
 from dotenv import load_dotenv
 
 # ========== Third-Party Packages ==========
@@ -22,26 +22,27 @@ from neo4j_graphrag.indexes import (create_vector_index,
 from neo4j_graphrag.types import EntityType
 
 # ========== Internal Application Modules ==========
-from .constants import (LOG_DIR,
-                        NEO4J_URI,
-                        NEO4J_USER,
-                        NEO4J_PASSWORD,
-                        LEARNING_MEMORY_DEFAULT_CFG,
-                        )
+from config import ENV, LEARNING_MEMORY_DEFAULT_CFG, LOG_DIR
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
+NEO4J_URI=ENV["NEO4J_URI"]
+NEO4J_USER=ENV["NEO4J_USERNAME"]
+NEO4J_PASSWORD=ENV["NEO4J_PASSWORD"]
+
 load_dotenv()
 
-LOG_FILE = os.path.join(LOG_DIR, "long_term_learning_memory.log")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 logging.basicConfig(
-    filename=LOG_FILE,
+    filename=os.path.join(LOG_DIR, "long_term_learning_memory.log"),
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
+    force=True,
 )
+
+logger = logging.getLogger(__name__)
 
 # ===================================================================
 #                             CLASS: LongTermLearningMemory
@@ -56,7 +57,7 @@ class LongTermLearningMemory:
         self.task_index = LEARNING_MEMORY_DEFAULT_CFG["INDEX_NAME"]["TASK"]
         self.scenario_index = LEARNING_MEMORY_DEFAULT_CFG["INDEX_NAME"]["SCENARIO"]
         self.embedder = OpenAIEmbeddings(model=LEARNING_MEMORY_DEFAULT_CFG["EMBEDDING"]["MODEL_NAME"])
-        logging.info("Initializing LongTermLearningMemory with index: %s",
+        logger.info("Initializing LongTermLearningMemory with index: %s",
                      self.index_name)
         self._ensure_indexes()
 
@@ -65,7 +66,7 @@ class LongTermLearningMemory:
     # ------------------------------------------------------------------ #
     def _ensure_indexes(self):
         dim = len(self.embedder.embed_query("probe"))
-        logging.info("Ensuring vector indexes exist with dimension %d", dim)
+        logger.info("Ensuring vector indexes exist with dimension %d", dim)
 
         for name, label in [
             (self.index_name, LEARNING_MEMORY_DEFAULT_CFG["NODE_TYPE"]["REFLECTION"]),
@@ -79,7 +80,7 @@ class LongTermLearningMemory:
                 embedding_property=LEARNING_MEMORY_DEFAULT_CFG["VECTOR_INDEX"]["EMBEDDING_PROPERTY"]
             )
             if not exists:
-                logging.info("Creating vector index: %s (%s)", name, label)
+                logger.info("Creating vector index: %s (%s)", name, label)
                 create_vector_index(
                     self.driver,
                     name=name,
@@ -89,13 +90,13 @@ class LongTermLearningMemory:
                     similarity_fn=LEARNING_MEMORY_DEFAULT_CFG["VECTOR_INDEX"]["SIMILARITY_FN"]
                 )
             else:
-                logging.info("Vector index already exists: %s (%s)", name, label)
+                logger.info("Vector index already exists: %s (%s)", name, label)
 
     def _add(self,
              task_id: str,
              text: str,
              rtype: str):
-        logging.info("Adding new %s for task_id: %s", rtype, task_id)
+        logger.info("Adding new %s for task_id: %s", rtype, task_id)
         # ~~~~~~ Scene matching (retrieval from existing scenes) ~~~~~~
         scenario_name = None
         retriever = VectorRetriever(
@@ -111,11 +112,11 @@ class LongTermLearningMemory:
             if hasattr(matches, "retrieved_chunks") and matches.retrieved_chunks:
                 scenario_name = matches.retrieved_chunks[0].text
         except Exception as e:
-            logging.warning("Scenario retrieval failed: %s", str(e))
+            logger.warning("Scenario retrieval failed: %s", str(e))
             pass  # fallback below
         if not scenario_name:
             scenario_name = self._extract_scenario(text=text)
-            logging.info("Extracted fallback scenario: %s", scenario_name)
+            logger.info("Extracted fallback scenario: %s", scenario_name)
 
         # ~~~~~~ Creating a Node ~~~~~~
         with self.driver.session() as s:
@@ -151,7 +152,7 @@ class LongTermLearningMemory:
             embeddings=[vec_r],
             entity_type=EntityType.NODE,
         )
-        logging.info("Upserted vector for Reflection: %s", rid)
+        logger.info("Upserted vector for Reflection: %s", rid)
 
         # ~~~~~~ Embed and upsert task ~~~~~~
         vec_t = self.embedder.embed_query(task_id)
@@ -162,7 +163,7 @@ class LongTermLearningMemory:
             embeddings=[vec_t],
             entity_type=EntityType.NODE,
         )
-        logging.info("Upserted vector for Task: %s", tid)
+        logger.info("Upserted vector for Task: %s", tid)
 
         # ~~~~~~ Embed and upsert scenario ~~~~~~
         vec_s = self.embedder.embed_query(scenario_name)
@@ -173,18 +174,69 @@ class LongTermLearningMemory:
             embeddings=[vec_s],
             entity_type=EntityType.NODE,
         )
-        logging.info("Upserted vector for Scenario: %s", sid)
+        logger.info("Upserted vector for Scenario: %s", sid)
 
     # ------------------------------------------------------------------ #
     #                       Public API Methods
     # ------------------------------------------------------------------ #
     def add_summary(self, task_id: str, summary: str):
-        logging.info("add_summary called")
+        logger.info("add_summary called")
         self._add(task_id, summary, "summary")
 
     def add_reflection(self, task_id: str, text: str):
-        logging.info("add_reflection called")
+        logger.info("add_reflection called")
         self._add(task_id, text, "reflection")
+
+    def parse_reflection_to_graph(self, rjson: Dict[str, Any]) -> Dict[str, Any]:
+        rid = f"refl_{hash(rjson['suggestion']) & 0xfffffff}"
+        emb = self.embedder.embed_query(rjson["suggestion"])
+
+        nodes = [
+            {"id": rid,
+             "label": "Reflection",
+             "props": {"text": rjson["suggestion"],
+                       "level": rjson["level"],
+                       "embedding": emb}},
+            {"id": f"goal_{hash(rjson['goal']) & 0xffff}",
+             "label": "Goal",
+             "props": {"name": rjson["goal"]}},
+            {"id": f"task_{hash(rjson['task_type']) & 0xffff}",
+             "label": "TaskType",
+             "props": {"name": rjson["task_type"]}},
+            {"id": f"fail_{hash(rjson['fail_root']) & 0xffff}",
+             "label": "FailRoot",
+             "props": {"reason": rjson["fail_root"]}},
+        ]
+        edges = [
+            (rid, "HAS_GOAL", nodes[1]["id"]),
+            (rid, "TASK_TYPE", nodes[2]["id"]),
+            (rid, "FAIL_CAUSE", nodes[3]["id"]),
+        ]
+        return {"nodes": nodes, "edges": edges}
+
+    def upsert_graph(self, triples: Dict[str, Any]):
+        with self.driver.session() as sess:
+            for n in triples["nodes"]:
+                sess.run(
+                    """
+                    CALL apoc.merge.node([$label], {id: $id}, $props, $props)
+                    """,
+                    label=n["label"],
+                    id=n["id"],
+                    props=n["props"]
+                )
+            for src, rel, dst in triples["edges"]:
+                sess.run(
+                    """
+                    MATCH (a {id: $src}), (b {id: $dst})
+                    CALL apoc.merge.relationship(a, $rel_type, {}, {}, b)
+                    YIELD rel
+                    RETURN rel
+                    """,
+                    src=src,
+                    dst=dst,
+                    rel_type=rel
+                )
 
     def query(self,
               task_hint: str,
@@ -195,7 +247,7 @@ class LongTermLearningMemory:
         Query relevant reflections for a given task_hint using GraphRAG.
         Returns a list of answer strings (one per retrieval).
         """
-        logging.info("query called for task_hint: %s (top_k=%d)", task_hint, k)
+        logger.info("query called for task_hint: %s (top_k=%d)", task_hint, k)
         # ~~~~~~ Initialization ~~~~~~
         retriever = VectorRetriever(
             self.driver,
@@ -240,19 +292,19 @@ class LongTermLearningMemory:
                     "score": item.score if hasattr(item, "score") else 0.0,
                     "id": item.id if hasattr(item, "id") else "",
                 })
-            logging.info("Query returned %d retrieved_chunks", len(results))
+            logger.info("Query returned %d retrieved_chunks", len(results))
         elif hasattr(response, "answer"):
             results.append({
                 "text": response.answer,
                 "score": 1.0,
                 "id": "llm",
             })
-            logging.info("Query returned single LLM answer")
+            logger.info("Query returned single LLM answer")
 
         return results
 
     def close(self):
-        logging.info("Closing Neo4j driver")
+        logger.info("Closing Neo4j driver")
         self.driver.close()
 
     # ------------------------------------------------------------------ #
@@ -264,7 +316,7 @@ class LongTermLearningMemory:
         Use GPT (OpenAILLM) to generate a concise scenario name.
         Returns a sanitized string using lowercase, underscores only; fallback to 'general_logistics'.
         """
-        logging.info("Extracting scenario from text")
+        logger.info("Extracting scenario from text")
         llm = OpenAILLM(
             model_name=LEARNING_MEMORY_DEFAULT_CFG["LLM"]["MODEL_NAME"],
             model_params={"temperature": LEARNING_MEMORY_DEFAULT_CFG["LLM"]["TEMPERATURE"]}
@@ -284,7 +336,7 @@ class LongTermLearningMemory:
         raw = getattr(response, "content", None)
         if not raw or not isinstance(raw, str):
             fallback = LEARNING_MEMORY_DEFAULT_CFG["NODE_TYPE"]["SCENARIO_FALLBACK"]
-            logging.warning("LLM extraction failed, fallback to: %s", fallback)
+            logger.warning("LLM extraction failed, fallback to: %s", fallback)
             return fallback
 
         if isinstance(raw, str):
@@ -293,8 +345,8 @@ class LongTermLearningMemory:
             scenario = re.sub(r"\s+", "_", scenario)
             scenario = re.sub(r"[^\w\d_]", "", scenario)
             if 1 <= len(scenario) <= 50:
-                logging.info("Extracted scenario: %s", scenario)
+                logger.info("Extracted scenario: %s", scenario)
                 return scenario
         fallback = LEARNING_MEMORY_DEFAULT_CFG["NODE_TYPE"]["SCENARIO_FALLBACK"]
-        logging.warning("Scenario post-processing failed, fallback to: %s", fallback)
+        logger.warning("Scenario post-processing failed, fallback to: %s", fallback)
         return fallback
