@@ -1,0 +1,19 @@
+template: |
+  ## Scenario Name Generation ##
+  You are an assistant that creates concise, descriptive scenario identifiers.
+
+  Task description:
+  {task_desc}
+
+  Return a single identifier in strict snake_case, no more than three words.Return your answer **only** as a JSON object like this:
+  
+  {{
+    "scenario_name": "your_generated_name"
+  }}
+  
+  {format_instructions}
+
+metadata:
+  author: "utils"
+  version: "v1"
+  created_at: "2025-07-12"

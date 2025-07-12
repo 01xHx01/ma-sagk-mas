@@ -16,7 +16,7 @@ from langgraph.graph import StateGraph, END
 from langchain_community.llms import FakeListLLM
 
 # ========== Internal Application Modules ==========
-from agents_modules.profiling import (
+from src.agents_modules.profiling import (
     Profile,
     BasicInfo,
     PsychTraits,
@@ -24,8 +24,8 @@ from agents_modules.profiling import (
     RiskTolerance,
     CommunicationStyle
 )
-from agents_modules.memory.memory_item import MemoryItem
-from agents_modules.world_model.world_model_base import WorldModelBase
+from src.agents_modules.memory.memory_item import MemoryItem
+from src.agents_modules.world_model.world_model_base import WorldModelBase
 from config import ENVIRONMENT_LAYOUT
 
 # ===================================================================

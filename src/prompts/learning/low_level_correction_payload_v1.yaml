@@ -1,0 +1,25 @@
+template: |
+  # Correction Payload Generation
+
+  ## Action Name: {action_name}
+  ## Reflection JSON: {reflection_json}
+
+  ## Goal
+  Create a correction payload for the world model update.
+
+  ## IMPORTANT
+  Return strictly a JSON object.
+
+  {{
+    "target": "state",
+    "action_name": "{action_name}",
+    "cognition_reflection": {reflection_json},
+    "memory_item": null
+  }}
+
+  {format_instructions}
+
+metadata:
+  author: "cognition_team"
+  version: "v1"
+  created_at: "2025-07-09"

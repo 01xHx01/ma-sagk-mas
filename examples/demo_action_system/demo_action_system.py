@@ -1,4 +1,4 @@
-from agents_modules.action_system.action_system_base import ActionSystem
+from src.agents_modules import ActionSystem
 
 def move_arm(direction: str, distance: float):
     return f"Arm moved {distance} units to {direction}"

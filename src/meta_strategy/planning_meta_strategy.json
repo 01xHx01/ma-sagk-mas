@@ -1,0 +1,62 @@
+{
+  "default": {
+    "least_to_most": 1.4032367193185924,
+    "few_shot": 0.786408324009562,
+    "cot_decomp": 0.3449452475900718,
+    "fast_minimal": 0.7360939322317559
+  },
+  "report_generation": {
+    "least_to_most": 1.5,
+    "few_shot": 1.0,
+    "cot_decomp": 0.8,
+    "fast_minimal": 0.7
+  },
+  "quick_fix": {
+    "least_to_most": 0.5,
+    "few_shot": 0.8,
+    "cot_decomp": 0.5,
+    "fast_minimal": 1.5
+  },
+  "factory_automation_test": {
+    "least_to_most": 1.0,
+    "few_shot": 1.0,
+    "cot_decomp": 1.0,
+    "fast_minimal": 1.0
+  },
+  "new_scenario": {
+    "least_to_most": 1.0,
+    "few_shot": 1.0,
+    "cot_decomp": 1.0,
+    "fast_minimal": 1.0
+  },
+  "detected_new_bottle_batch_with_barcode_left_route_to_left_buffer_z5_and_check_alignment_after_sorting": {
+    "least_to_most": 1.11731895,
+    "few_shot": 0.9702989999999999,
+    "cot_decomp": 0.9702989999999999,
+    "fast_minimal": 0.9702989999999999
+  },
+  "detected_new_bottle_batch_with_barcode_left": {
+    "least_to_most": 1.11731895,
+    "few_shot": 0.9702989999999999,
+    "cot_decomp": 0.9702989999999999,
+    "fast_minimal": 0.9702989999999999
+  },
+  "code_debug": {
+    "least_to_most": 1.13264840986605,
+    "few_shot": 0.9414801494009999,
+    "cot_decomp": 0.8924751494009999,
+    "fast_minimal": 0.990980149401
+  },
+  "data_analysis": {
+    "least_to_most": 1.11731895,
+    "few_shot": 0.9702989999999999,
+    "cot_decomp": 0.9702989999999999,
+    "fast_minimal": 0.9702989999999999
+  },
+  "detected_new_batch_with_barcode_left_and_checked_alignment": {
+    "least_to_most": 1.1736918703126706,
+    "few_shot": 0.9909272117287663,
+    "cot_decomp": 0.7512051863633669,
+    "fast_minimal": 0.8953382542587163
+  }
+}

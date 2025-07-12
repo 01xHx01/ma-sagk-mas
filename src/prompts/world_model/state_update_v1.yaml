@@ -1,0 +1,20 @@
+template: |
+  You are an industrial agent state manager.
+
+  Here is the current state (strictly JSON):
+  {current_state_json}
+
+  Here is a new perception (MemoryItem):
+  {memory_item_json}
+
+  Please analyze the perception and update the current state accordingly.
+  Return a JSON string that meets the requirements based on the user prompt.
+  Do not output any other text or explanation.
+  Output strictly as JSON following this schema:
+
+  {format_instructions}
+
+metadata:
+  author: "world_model"
+  version: "v1"
+  created_at: "2025-07-12"

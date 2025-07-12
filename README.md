@@ -11,3 +11,28 @@ langfuse = Langfuse(
   host="http://localhost:3000"
 )
 ```
+
+http://192.168.0.42:8000
+
+docker compose up -d
+
+## How to use
+Put the script somewhere convenient, for example inside your project’s scripts/ folder:
+```
+chmod +x setup_env.sh
+```
+
+Run it (with optional arguments):
+```
+# From inside the project folder, defaults are fine:
+./setup_env.sh
+
+# Or specify project path & Python 3.12:
+./setup_env.sh ~/projects/ma-sagk-mas 3.12
+```
+
+Activate the environment whenever you start a new shell session:
+```
+source .venv/bin/activate
+```
+After activation you can run anything—uvicorn main:app --reload, pytest, etc.—and pip installs will stay isolated inside .venv.

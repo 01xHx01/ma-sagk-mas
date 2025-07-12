@@ -1,0 +1,15 @@
+{
+  "active": "default",
+  "profiles": {
+    "default": {
+      "lambda": [0.001, 1.0, 0.1, 0.5],
+      "mu": [1.0, 1.0, 1.0, 0.5],
+      "forget_threshold": 1.2,
+      "filter_params": {
+        "quality_threshold": 0.6,
+        "privacy_threshold": 0.6,
+        "value_threshold": 0.7
+      }
+    }
+  }
+}

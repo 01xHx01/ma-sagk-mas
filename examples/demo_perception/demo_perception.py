@@ -15,7 +15,7 @@
 # ========== Third-Party Packages ==========
 
 # ========== Internal Application Modules ==========
-from agents_modules.perception.perception import PerceptionModule
+from src.agents_modules.perception.perception import PerceptionModule
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

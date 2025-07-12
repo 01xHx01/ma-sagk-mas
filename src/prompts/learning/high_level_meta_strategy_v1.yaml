@@ -1,0 +1,49 @@
+template: |
+  # Meta-strategy analysis
+
+  ## Context
+  - Task Type: {task_type}
+  - Task ID: {task_id}
+  - Agent ID: {agent_id}
+  - Used Reasoner: {used_reasoner_name}
+  - Used Planner: {used_planner_name}
+
+  ## Current Reasoners and Weights
+  {reasoner_text}
+
+  ## Current Planners and Weights
+  {planner_text}
+
+  ## Execution
+  Thought: {thought}
+  Action: {action}
+  Result: {result}
+
+  ## Goal
+  Analyze and suggest adjustments for future meta-strategy (reasoner/planner choice and weights).
+
+  ## IMPORTANT
+  You MUST return **ONLY** a valid strict JSON object with no extra explanations or markdown formatting. Do not include any commentary or preambles.
+
+  {{
+    "details": "Detailed textual analysis of why the strategy failed and what to adjust.",
+    "suggestion": "Concise high-level suggestion for improvements.",
+    "meta_advice": {{
+      "reasoner_feedback": [
+        {{"name": "cot", "suggested_reward": 0.1}},
+        {{"name": "tot", "suggested_reward": -0.1}}
+      ],
+      "planner_feedback": [
+        {{"name": "least_to_most", "suggested_reward": 0.2}},
+        {{"name": "cot_decomp", "suggested_reward": -0.05}}
+      ],
+      "notes": "Optional notes for future consideration."
+    }}
+  }}
+
+  {format_instructions}
+
+metadata:
+  author: "cognition_team"
+  version: "v1"
+  created_at: "2025-07-09"

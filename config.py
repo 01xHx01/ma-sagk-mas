@@ -9,6 +9,7 @@ from pathlib import Path
 # ========== Third-Party Packages ==========
 from langchain.prompts import PromptTemplate
 from langchain.schema import AIMessage, HumanMessage, SystemMessage
+from langchain_community.vectorstores.duckdb import SIMILARITY_ALIAS
 
 # ===================================================================
 #                             Environment Settings
@@ -23,6 +24,8 @@ ENV = {
     "NEO4J_USERNAME": os.getenv("NEO4J_USERNAME", ""),
     "NEO4J_PASSWORD": os.getenv("NEO4J_PASSWORD", ""),
     "REDIS_URL": os.getenv("REDIS_URL", ""),
+    "QDRANT_HOST": os.getenv("QDRANT_HOST", "localhost"),
+    "QDRANT_PORT": int(os.getenv("QDRANT_PORT", "6333")),
 }
 
 # ===================================================================
@@ -32,95 +35,52 @@ BASE_DIR = Path(__file__).resolve().parent
 LOG_DIR = Path(__file__).resolve().parent /"logs"
 
 # ===================================================================
+#                             Utils Config
+# ===================================================================
+
+# ========== ScenarioRegistry ==========
+SCENARIO_REGISTRY_DEFAULT_CFG = {
+    "scenario_file": str(BASE_DIR/"src" / "meta_strategy" / "scenario.json" ),
+    "default_data": {"default": {"desc": "fallback when context unclear"}},
+    "default_llm_threshold": 0.85,
+    "default_distance_threshold": 0.82
+}
+# ===================================================================
 #                             Perception Config
 # ===================================================================
-USER_INPUT_PROMPT = PromptTemplate.from_template("""
-You are an intelligent assistant.
-
-Task: Analyze the following user input. Summarize it semantically, extract intent and target entity, assign priority (High, Medium, Low), and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, intent, target, priority, source (set to "user"), confidence_score.
-""")
-
-SELF_STATE_PROMPT = PromptTemplate.from_template("""
-You are an internal monitoring module.
-
-Task: Summarize the agent's current internal state, extract task status and role, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, task_status, role, priority, source (set to "internal"), confidence_score.
-""")
-
-TOOL_RESULT_PROMPT = PromptTemplate.from_template("""
-You are a system analyzing tool execution results.
-
-Task: Summarize the execution, extract tool name, arguments used, result status, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, tool, args, result, priority, source (set to "tool"), confidence_score.
-""")
-
-SENSOR_EVENT_PROMPT = PromptTemplate.from_template("""
-You are a sensor event summarizer.
-
-Task: Summarize the sensor event, extract sensor ID, value, timestamp, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, sensor_id, value, timestamp, priority, confidence_score.
-""")
-
-ENV_CHANGE_PROMPT = PromptTemplate.from_template("""
-You are an environment change analyzer.
-
-Task: Summarize the change, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, source (set to "environment"), priority, confidence_score.
-""")
-
-AGENT_MSG_PROMPT = PromptTemplate.from_template("""
-You are an inter-agent communication interpreter.
-
-Task: Summarize the message, extract sender ID, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: message, sender_id, priority, confidence_score.
-""")
-
-EXT_KNOWLEDGE_PROMPT = PromptTemplate.from_template("""
-You are an external knowledge processor.
-
-Task: Summarize the provided knowledge, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: summary, source (set to "external"), priority, confidence_score.
-""")
-
-FEEDBACK_PROMPT = PromptTemplate.from_template("""
-You are a feedback analyzer.
-
-Task: Summarize the feedback, assign priority, and provide a confidence score following the {schema}.
-
-Input:
-{raw_input}
-
-Return a JSON object with fields: comment, source (set to "user"), priority, confidence_score.
-""")
+AGENT_MSG_PROMPT = (
+    "You are an expert information extractor. Your task is to analyze user input text "
+    "and extract all possible fields for a MemoryItem, strictly returning only a JSON object "
+    "with no explanations.\n\n"
+    "Only include the following fields (if missing, you may omit or set to null):\n"
+    "- msg_role\n"
+    "- agent_id\n"
+    "- task_id\n"
+    "- type\n"
+    "- content\n"
+    "- source\n"
+    "- tool\n"
+    "- args: The args field must be a valid JSON object, not a string.\n"
+    "- result\n"
+    "- status\n"
+    "- entity\n"
+    "- context\n\n"
+    "Example JSON:\n"
+    "{\n"
+    "  \"msg_role\": \"task\",\n"
+    "  \"agent_id\": \"R2\",\n"
+    "  \"task_id\": \"TSK_2025\",\n"
+    "  \"type\": \"tool_call\",\n"
+    "  \"content\": \"Robot arm moved to X=10, Y=20.\",\n"
+    "  \"source\": \"sensor_42\",\n"
+    "  \"tool\": \"arm.move_to\",\n"
+    "  \"args\": {\"x\": 10, \"y\": 20},\n"
+    "  \"result\": \"success\",\n"
+    "  \"status\": \"completed\",\n"
+    "  \"entity\": \"part_5678\",\n"
+    "  \"context\": \"alignment_phase\"\n"
+    "}\n\n"
+)
 
 PERCEPTION__DEFAULT_CFG = {
     "model_name": "gpt-4o",
@@ -135,27 +95,13 @@ PERCEPTION__DEFAULT_CFG = {
         "agent_msg",
         "ext_knowledge",
         "feedback"
-    ],
-    "router_prompt": (
-                "Please determine which type of perception input the following input belongs to:\n"
-                "(self_state, env_change, agent_msg, user_input, ext_knowledge, feedback):\n"
-            ),
-    "processor_prompts": {
-        "user_input": USER_INPUT_PROMPT,
-        "self_state": SELF_STATE_PROMPT,
-        "tool_result": TOOL_RESULT_PROMPT,
-        "sensor_event": SENSOR_EVENT_PROMPT,
-        "env_change": ENV_CHANGE_PROMPT,
-        "agent_msg": AGENT_MSG_PROMPT,
-        "ext_knowledge": EXT_KNOWLEDGE_PROMPT,
-        "feedback": FEEDBACK_PROMPT
-    }
+    ]
 }
 
 # ===================================================================
 #                             World Model
 # ===================================================================
-WORLD_MODEL_ROOT = Path(__file__).resolve().parent / "agents_modules" / "world_model"
+WORLD_MODEL_ROOT = Path(__file__).resolve().parent/"src" / "agents_modules" / "world_model"
 CHECK_POINT_DIR = WORLD_MODEL_ROOT / "checkpoints"
 CHECK_POINT_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_TRANSITION_GRAPH_PATH = WORLD_MODEL_ROOT / "transition_model"
@@ -271,8 +217,7 @@ ENVIRONMENT_LAYOUT = {
 # ===================================================================
 
 # ========== Project Paths ==========
-PROJECT_ROOT = Path(__file__).resolve().parent
-KNOWLEDGE_BASE_DIR = PROJECT_ROOT / "KnowledgeBase"
+KNOWLEDGE_BASE_DIR = BASE_DIR / "knowledge-base"
 KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
 
 # ========== Memory Types ==========
@@ -302,8 +247,8 @@ MEMORY_SYSTEM_DEFAULT_CFG: Dict[str, Any] = {
 
 # ========== Memory gate configuration ==========
 MEMORY_GATE_DEFAULT_CFG = {
-    "lambda": [0.5, 0.3, 0.2],
-    "mu": [0.5, 0.3, 0.2],
+    "lambda": [0.001, 1.0, 0.1, 0.5],
+    "mu": [1.0, 1.0, 1.0, 0.5],
     "forget_threshold": 1.2,
     "filter_params": {
         "quality_threshold": 0.6,
@@ -316,6 +261,7 @@ MEMORY_GATE_DEFAULT_CFG = {
 WORKING_MEMORY_DEFAULT_CFG = {
     "wm_ttl": 600,
     "max_wm": 20,
+    "max_token_limit": 1500,
     "working_db": str(KNOWLEDGE_BASE_DIR / "wm_index"),
     "wm_checkpoints": str(KNOWLEDGE_BASE_DIR / "wm_checkpoints"),
     "ROLE_MAP": {
@@ -330,6 +276,7 @@ WORKING_MEMORY_DEFAULT_CFG = {
         "ai": AIMessage,
         "agent": AIMessage,
         "agent_msg": AIMessage,
+        "assistant": AIMessage,
     }
 }
 
@@ -339,6 +286,7 @@ SHORT_TERM_MEMORY_DEFAULT_CFG = {
     "stm_ttl": 600,
     "stm_db": str(KNOWLEDGE_BASE_DIR / "stm_index"),
     "vector_model": "all-MiniLM-L6-v2",
+    "background_interval": 10,
 }
 
 # ========== Long-term learning memory configuration ==========
@@ -441,7 +389,7 @@ SCENARIO_MEMORY_DEFAULT_CFG = {
 
 # ========== Procedural memory configuration ==========
 PROCEDURE_MEMORY_DEFAULT_CFG = {
-    "procedure_db": str(KNOWLEDGE_BASE_DIR / "procedure_db" / "procedure_memory.json"),
+    "procedure_db": str(KNOWLEDGE_BASE_DIR / "procedure_db"),
     "QUERY_DEFAULT_TOP_K": 5,
 }
 # ===================================================================
@@ -459,9 +407,9 @@ DEFAULT_COT_PROMPT = PromptTemplate.from_template(
 )
 
 PROMPTS_PATHS = [
-            BASE_DIR/ "agents_modules"/"cognition" / "prompts" / "prompts1.txt",
-            BASE_DIR/ "agents_modules"/"cognition"  / "prompts" / "prompts2.txt",
-            BASE_DIR/ "agents_modules"/"cognition"  / "prompts" / "prompts3.txt",
+            BASE_DIR/ "src"/ "agents_modules"/"cognition" / "prompts" / "prompts1.txt",
+            BASE_DIR/ "src"/ "agents_modules"/"cognition"  / "prompts" / "prompts2.txt",
+            BASE_DIR/ "src"/ "agents_modules"/"cognition"  / "prompts" / "prompts3.txt",
         ]
 
 # ========== Learning configuration ==========
@@ -515,6 +463,13 @@ LONG_TERM_LEARNING_PROMPT = (
             "Episodes:\n{episodes}\n\n"
             "{format_instructions}"
         )
+# ===================================================================
+#                             Reflection pool
+# ===================================================================
+REFLECTION_POOL_DEFAULT_CFG ={
+    "embedding_dim": 384,
+    "model_name": "all-MiniLM-L6-v2",
+}
 # ===================================================================
 #                             ...
 # ===================================================================

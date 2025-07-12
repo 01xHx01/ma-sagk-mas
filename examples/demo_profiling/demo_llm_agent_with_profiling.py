@@ -1,5 +1,5 @@
-from agents_modules.profiling import Profile, BasicInfo, PsychTraits, SocialRelation, CooperationStyle, RiskTolerance, CommunicationStyle
-from agents.llm_agent_with_profiling import ProfilingOnlyLLMAgent
+from src.agents_modules import Profile, BasicInfo, PsychTraits, CooperationStyle, RiskTolerance, CommunicationStyle
+from src.agents.llm_agent_with_profiling import ProfilingOnlyLLMAgent
 
 # Build profile
 profile = Profile(

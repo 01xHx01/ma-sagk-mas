@@ -1,0 +1,41 @@
+template: |
+  # Low-Level Reflection
+
+  ## Thought
+  {thought}
+
+  ## Action
+  {action}
+
+  ## Result
+  {result}
+
+  ## Goal
+  Generate a reflection JSON object to correct low-level strategy.
+
+  ## IMPORTANT
+  Return ONLY a valid JSON object matching the schema below.
+  - Include fields: "level", "target", "details", "suggestion", "update_target", "meta".
+  - Do not include any markdown or explanation text outside the JSON object.
+  - Make sure JSON format is syntactically correct with all commas and brackets.
+
+  Example:
+  {{
+    "level": "low",
+    "target": "action",
+    "details": "Check gripper force and adjust.",
+    "suggestion": "Calibrate gripper torque and monitor force feedback.",
+    "update_target": "world_model",
+    "meta": {{
+      "confidence": 0.9,
+      "risk_level": "low",
+      "additional_notes": "Ensure no abrupt force changes."
+    }}
+  }}
+
+  {format_instructions}
+
+metadata:
+  author: "cognition_team"
+  version: "v1"
+  created_at: "2025-07-09"

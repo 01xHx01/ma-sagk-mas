@@ -1,8 +1,0 @@
-{
-  "default": {
-    "least_to_most": 1.0,
-    "few_shot": 1.0,
-    "cot_decomp": 1.0,
-    "fast_minimal": 1.0
-  }
-}

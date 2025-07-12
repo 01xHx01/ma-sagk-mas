@@ -12,10 +12,10 @@ from typing import Any, Dict, List, TypedDict
 from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, END
 
-from agents_modules.cognition.reasoning import build_reasoner, REASONER_FACTORY
-from agents_modules.memory.memory_item import MemoryItem
+from src.agents_modules.cognition.reasoning import build_reasoner
+from src.agents_modules.memory.memory_item import MemoryItem
 from config import DEFAULT_COT_PROMPT
-from agents_modules.cognition.cognition_base import CognitionBase
+from src.agents_modules.cognition.cognition_base import CognitionBase
 
 # ================================
 # State Definition
