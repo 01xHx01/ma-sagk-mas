@@ -74,11 +74,10 @@ class PerceptionModule:
             text: str,
             meta: Dict[str, Any]
     ) -> MemoryItem:
+        logger.info("[PerceptionModule._parse_generic_auto] Parsing text via LLM.")
+
         try:
-            prompt = (
-                f"{AGENT_MSG_PROMPT}"
-                f"Text:\n{text}"
-            )
+            prompt = f"{AGENT_MSG_PROMPT}Text:\n{text}"
 
             result = self._client.chat.completions.create(
                 response_model=_MemorySchema,
@@ -87,8 +86,8 @@ class PerceptionModule:
                 temperature=self.temperature,
                 max_retries=6,
             )
-            data = result.model_dump()
 
+            data = result.model_dump()
             mem_fields = set(_MemorySchema.model_fields.keys())
             item_data = {k: v for k, v in data.items() if k in mem_fields}
             extracted_meta = {k: v for k, v in data.items() if k not in mem_fields}
@@ -114,21 +113,22 @@ class PerceptionModule:
             item_data["args"] = item_data.get("args") or {}
             item_data["meta"] = meta
 
-            return MemoryItem(**item_data)# type: ignore
+            logger.info("[PerceptionModule._parse_generic_auto] Parsing succeeded.")
+            return MemoryItem(**item_data)
 
         except Exception as exc:
-            logger.info("[Perception] LLM automatic parsing failed, fallback to simple summary:", exc)
+            logger.error(f"[PerceptionModule._parse_generic_auto] Parsing failed, fallback to summary: {exc}")
             summary = text if len(text) < 80 else text[:77] + "..."
             meta.setdefault("summary", summary)
 
             return MemoryItem(
-                msg_role = MsgRole.TASK,
-                agent_id = "perception",
-                task_id  = meta.pop("task_id", "task_unknown"),
-                type     = "free_text",
-                content  = summary,
-                source   = meta.get("source", "human"),
-                meta     = meta
+                msg_role=MsgRole.TASK,
+                agent_id="perception",
+                task_id=meta.pop("task_id", "task_unknown"),
+                type="free_text",
+                content=summary,
+                source=meta.get("source", "human"),
+                meta=meta
             ) # type: ignore
 
     # ------------------------------------------------------------------ #
@@ -136,9 +136,11 @@ class PerceptionModule:
     # ------------------------------------------------------------------ #
     def launch_gui(self):
         if self._gui_launched:
-            logger.info("[PerceptionModule] GUI already launched, skip.")
+            logger.info("[PerceptionModule.launch_gui] GUI already launched.")
             return
+
         from .perception_gui import PerceptionGUI
+
         def start_gui():
             root = tk.Tk()
             gui = PerceptionGUI(self, root)
@@ -148,6 +150,7 @@ class PerceptionModule:
             root.mainloop()
 
         threading.Thread(target=start_gui, daemon=True).start()
+        logger.info("[PerceptionModule.launch_gui] GUI launched.")
 
     def log_to_gui(self, msg: str, channel: str = "log"):
         if hasattr(self, "_gui"):
@@ -165,7 +168,7 @@ class PerceptionModule:
             self.input_queue.put({"input": input_text.strip()}),
             self.loop
         )
-        logger.info("[PerceptionModule] Submitted task to queue ✅")
+        logger.info("[PerceptionModule._run_agent_from_gui] Task submitted to queue.")
         return {"status": "submitted"}
 
     # ------------------------------------------------------------------ #
@@ -181,14 +184,13 @@ class PerceptionModule:
             meta: Dict[str, Any] = {}
         else:
             text = raw_input.get("input", "").strip()
-            meta = {
-                k: v for k, v in raw_input.items()
-                if k != "input"
-            }
+            meta = {k: v for k, v in raw_input.items() if k != "input"}
 
         if not text:
+            logger.warning("[PerceptionModule.__call__] Empty input text received.")
             return {"events": []}
 
         mem_item = self._parse_generic_auto(text, meta)
 
+        logger.info("[PerceptionModule.__call__] Memory item created and returned.")
         return {"events": [mem_item]}

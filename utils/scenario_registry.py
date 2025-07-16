@@ -108,10 +108,10 @@ def _generate_scenario_name_via_llm(
             formatted_prompt = prompt.format_prompt(
                 task_desc=task_desc,
             )
-            logger.debug("[ScenarioRegistry] Sending prompt to LLM: %s", formatted_prompt)
+            logger.info("[ScenarioRegistry] Sending prompt to LLM: %s", formatted_prompt)
 
             raw_reply = llm.invoke(formatted_prompt)
-            logger.debug("[ScenarioRegistry] Raw LLM response: %s", raw_reply)
+            logger.info("[ScenarioRegistry] Raw LLM response: %s", raw_reply)
 
             parsed = schema_parser.parse(extract_content(raw_reply))
             logger.info("[ScenarioRegistry] LLM scenario naming attempt %d successful.", attempt + 1)
@@ -170,18 +170,19 @@ def _llm_is_same(
 
     schema_parser = PydanticOutputParser(pydantic_object=SameScenarioOutput)
 
+    prompt = PromptTemplate(
+        template=SCENARIO_SIMILARITY_DETERMINE_PROMPT,
+        input_variables=["label1", "label2"],
+        partial_variables={"format_instructions": schema_parser.get_format_instructions()}
+    )
+    formated_prompt = prompt.format(label1=a, label2=b)
+
+    logger.info("[ScenarioRegistry] Sending similarity prompt to LLM: %s", formated_prompt)
+
+    raw_reply = llm.invoke(formated_prompt)
+    logger.info("[ScenarioRegistry] Raw LLM similarity response: %s", raw_reply)
+
     try:
-        prompt = PromptTemplate(
-            template=SCENARIO_SIMILARITY_DETERMINE_PROMPT,
-            input_variables=["label1", "label2"],
-            partial_variables={"format_instructions": schema_parser.get_format_instructions()}
-        )
-        prompt = prompt.format(label1=a, label2=b)
-
-        logger.debug("[ScenarioRegistry] Sending similarity prompt to LLM: %s", prompt)
-
-        raw_reply = llm.invoke(prompt)
-        logger.debug("[ScenarioRegistry] Raw LLM similarity response: %s", raw_reply)
 
         parsed = schema_parser.parse(extract_content(raw_reply))
 
@@ -191,6 +192,11 @@ def _llm_is_same(
             return False
 
     except Exception as e:
+        content = extract_content(raw_reply).upper()
+        if "YES" in content:
+            return True
+        elif "NO" in content:
+            return False
         logger.warning("[ScenarioRegistry] LLM similarity check failed: %s", e)
 
     return None

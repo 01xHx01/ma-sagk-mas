@@ -6,7 +6,6 @@
 from __future__ import annotations
 import json
 import logging
-import os
 import time
 from abc import ABC, abstractmethod
 from typing import Dict, Any, List, Optional, Literal
@@ -26,9 +25,6 @@ from src.prompts.prompt_registry import (
     META_STRATEGY_PROMPT,
     IMMEDIATE_FEWSHOT_PROMPT,
     LONG_TERM_SUMMARY_PROMPT
-)
-from config import (
-    LOG_DIR,
 )
 
 # ===================================================================
@@ -102,6 +98,7 @@ class ImmediateLearningManager:
     def __init__(self):
         self.fewshot_pool: List[Dict[str, Any]] = []
         self.embedding_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device="cuda")
+        logger.info("[ImmediateLearningManager] Initialized ImmediateLearningManager with empty few-shot pool.")
 
     def add_fewshot(self, content: str, meta: Dict[str, Any]):
         embedding = self.embedding_model.encode(content, normalize_embeddings=True).tolist()
@@ -112,9 +109,14 @@ class ImmediateLearningManager:
             "id": f"fs_{len(self.fewshot_pool) + 1}"
         }
         self.fewshot_pool.append(entry)
-        print(f"[Immediate] ✅ New few-shot added: {entry['id']}")
+        logger.info(f"[ImmediateLearningManager] ✅ New few-shot added: {entry['id']} with meta: {meta}")
 
     def select_fewshots(self, perception_text: str, top_k: int = 3) -> List[str]:
+        if not isinstance(perception_text, str):
+            perception_text = str(perception_text)
+        preview = perception_text[:50] if len(perception_text) > 50 else perception_text
+        logger.debug(f"[ImmediateLearningManager] Selecting few-shots for text: {preview}... (top_k={top_k})")
+
         perception_emb = self.embedding_model.encode(perception_text, normalize_embeddings=True).tolist()
 
         def cosine_sim(v1, v2):
@@ -124,10 +126,11 @@ class ImmediateLearningManager:
         for fs in self.fewshot_pool:
             score = cosine_sim(fs["embedding"], perception_emb)
             scored.append((fs["content"], score))
+            logger.debug(f"[ImmediateLearningManager] Few-shot {fs['id']} score: {score:.4f}")
 
         scored.sort(key=lambda x: x[1], reverse=True)
         selected = [x[0] for x in scored[:top_k]]
-        print(f"[Immediate] 🔎 Selected top-{top_k} few-shots.")
+        logger.info(f"[ImmediateLearningManager] 🔎 Selected top-{top_k} few-shots.")
         return selected
 
 # ===================================================================
@@ -157,6 +160,7 @@ class MultiTierLearning(LearningStrategy):
     ):
         self.llm = llm
         self.immediate_mgr = immediate_mgr
+        logger.info("Initialized MultiTierLearning.")
 
     # ------------------------------------------------------------------ #
     #                       Immediate Learning
@@ -167,6 +171,7 @@ class MultiTierLearning(LearningStrategy):
             strategy: str,
             task_type: str,
     ):
+        logger.info(f"[Immediate Learning] Processing {len(refined_fewshots)} refined few-shots for strategy: {strategy}, task_type: {task_type}")
         new_fewshots = []
         for fs in refined_fewshots:
             parser = PydanticOutputParser(pydantic_object=Reflection)
@@ -176,9 +181,12 @@ class MultiTierLearning(LearningStrategy):
                 partial_variables={"format_instructions": parser.get_format_instructions()}
             )
             formatted_prompt = prompt.format(reflection=fs)
+            logger.debug(f"[Immediate Learning] Formatted prompt: {formatted_prompt[:100]}...")
+
             output = self.llm.invoke(formatted_prompt)
             optimized_text = self._extract_content(output).strip()
 
+            logger.debug(f"[Immediate Learning] Optimized text: {optimized_text[:80]}...")
             self.immediate_mgr.add_fewshot(optimized_text, meta={
                 "strategy": strategy,
                 "scenario": task_type,
@@ -186,6 +194,7 @@ class MultiTierLearning(LearningStrategy):
             })
             new_fewshots.append(optimized_text)
 
+        logger.info(f"[Immediate Learning] Added {len(new_fewshots)} new few-shots.")
         return {"fewshots": new_fewshots}
 
     # ------------------------------------------------------------------ #
@@ -212,8 +221,7 @@ class MultiTierLearning(LearningStrategy):
         """
         Unified short-term learning method with multi-level reflection.
         """
-
-        # 生成 episodic item
+        logger.info(f"[Short-Term Learning] Task: {task_id}, Agent: {agent_id}, Level: {level}, Strategy: {strategy}")
         episodic_item = MemoryItem(
             agent_id=agent_id,
             task_id=task_id,
@@ -227,8 +235,8 @@ class MultiTierLearning(LearningStrategy):
                 "errors": result.get("error", "none")
             }
         )
+        logger.debug(f"[Short-Term Learning] Created episodic item.")
 
-        # 根据 level 分层生成
         if level == "low":
             reflection_layer, correction_payload = self._generate_low_level_reflection(
                 thought,
@@ -248,11 +256,11 @@ class MultiTierLearning(LearningStrategy):
                 strategy
             )
             correction_payload = None
-            meta_feedback = {
-                "strategy": strategy,
-                "suggested": reflection_layer.suggested_strategy,
-                "reward": -0.1
-            }
+            meta_feedback = MetaAdvice(
+                reasoner_feedback=[FeedbackItem(name=strategy, suggested_reward=-0.1)],
+                planner_feedback=[],
+                notes=reflection_layer.meta_advice
+            )
             notes = reflection_layer.meta_advice
         elif level == "high":
             reflection_layer, meta_feedback = self._generate_high_level_reflection(
@@ -270,8 +278,10 @@ class MultiTierLearning(LearningStrategy):
             correction_payload = None
             notes = meta_feedback.notes or ""
         else:
+            logger.error(f"[Short-Term Learning] Unsupported reflection level: {level}")
             raise ValueError(f"Unsupported reflection level: {level}")
 
+        logger.info(f"[Short-Term Learning] Reflection completed for level: {level}")
         return {
             "episodic_item": episodic_item,
             "reflection_layer": reflection_layer,
@@ -434,6 +444,8 @@ class MultiTierLearning(LearningStrategy):
             task_id,
             agent_id,
     ) -> Dict[str, Any]:
+        logger.info(f"[Long-Term Learning] Generating summary for {len(episodes)} episodes (Task: {task_id}, Agent: {agent_id})")
+
         trajectory_text = "\n".join(
             [f"Task {item.task_id}, "
              f"Strategy: {item.meta.get('strategy')}, "
@@ -449,8 +461,8 @@ class MultiTierLearning(LearningStrategy):
         )
         formatted_prompt = prompt.format(trajectory=trajectory_text)
         output = self.llm.invoke(formatted_prompt)
-        print("===== LLM Raw Output =====")
-        print(self._extract_content(output))
+        logger.debug(f"[Long-Term Learning] Formatted summary prompt: {formatted_prompt[:150]}...")
+
         parsed = parser.parse(self._extract_content(output))
 
         long_term_item = MemoryItem(
@@ -463,6 +475,7 @@ class MultiTierLearning(LearningStrategy):
             meta={"meta_strategy_suggestion": parsed.meta_strategy_suggestion,
                   "procedural_steps": parsed.procedural_steps}
         )
+        logger.info(f"[Long-Term Learning] Long-term summary generated.")
 
         return {
             "long_term_item": long_term_item,

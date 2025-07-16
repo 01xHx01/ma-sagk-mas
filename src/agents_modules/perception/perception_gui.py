@@ -30,6 +30,12 @@ from PIL import Image, ImageDraw
 from src.agents_modules.memory.memory_item import MemoryItem, MsgRole
 
 # ===================================================================
+#                             ENVIRONMENT & INITIALIZATION
+# ===================================================================
+import logging
+logger = logging.getLogger(__name__)
+
+# ===================================================================
 #                              UTILS & TYPES
 # ===================================================================
 
@@ -57,16 +63,17 @@ def dispatch_memory_item(
         input_queue=None,
         loop=None
 ):
-    print("[Agent Dispatch]", memory_item.to_summary_line())
+    logger.info("[dispatch_memory_item] Dispatching memory item: %s", memory_item.to_summary_line())
+
     if input_queue and loop:
         try:
             asyncio.run_coroutine_threadsafe(
                 input_queue.put({"memory_item": memory_item}),
                 loop
             )
-            print("[PerceptionGUI] Task submitted to agent queue ✅")
+            logger.info("[dispatch_memory_item] Task submitted to agent queue ✅")
         except RuntimeError as e:
-            print("[PerceptionGUI] Error dispatching task:", e)
+            logger.error("[dispatch_memory_item] Error dispatching task: %s", e)
 
 # ===================================================================
 #                             CLASS: PerceptionGUI
@@ -268,16 +275,14 @@ class PerceptionGUI:
             source="human",
             meta={"priority": self.priority_var.get()},
             ts=time.time()
-        ) # type: ignore
+        )  # type: ignore
 
         self.task_records[task_id] = memory
-        self.task_table.insert(
-            "",
-            "end",
-            iid=task_id,
-            values=(task_id, content, self.priority_var.get(), ts))
+        self.task_table.insert("", "end", iid=task_id, values=(task_id, content, self.priority_var.get(), ts))
 
         self.log_output(f"[NEW TASK] [{ts}] [{task_id}] {memory.to_summary_line()}")
+        logger.info("[PerceptionGUI.start_new_task] New task created: %s", memory.to_summary_line())
+
         self.text_input.delete("1.0", "end")
 
         dispatch_memory_item(memory, self.perception.input_queue, getattr(self.perception, 'loop', None))
@@ -302,10 +307,7 @@ class PerceptionGUI:
                 return
 
         if role == MsgRole.PROFILE_ADJUST.value:
-            delta_json = simpledialog.askstring(
-                "Profile Δ",
-                "Enter profile_delta JSON:"
-            )
+            delta_json = simpledialog.askstring("Profile Δ", "Enter profile_delta JSON:")
             try:
                 delta = json.loads(delta_json) if delta_json else {}
             except json.JSONDecodeError:
@@ -320,10 +322,11 @@ class PerceptionGUI:
                 type="profile_feedback",
                 content="Profile Adjustment Request",
                 meta={"profile_delta": delta, "priority": priority},
-            ) # type: ignore
+            )  # type: ignore
 
             dispatch_memory_item(mem, self.perception.input_queue, getattr(self.perception, 'loop', None))
             self.log_output(f"[{datetime.datetime.now().isoformat()}] [PROFILE] profile_delta 提交成功")
+            logger.info("[PerceptionGUI.submit_input] Profile adjustment submitted.")
             self.text_input.delete("1.0", "end")
             return
 
@@ -332,6 +335,7 @@ class PerceptionGUI:
             "priority": priority,
             "type": content_type
         }
+
         result = self.perception(perception_data)
         memory = result["events"][0]
         memory.type = content_type
@@ -340,16 +344,21 @@ class PerceptionGUI:
         memory.meta["priority"] = priority
 
         self.log_output(f"[{datetime.datetime.now().isoformat()}] [{task_id or 'N/A'}] {memory.to_summary_line()}")
+        logger.info("[PerceptionGUI.submit_input] Input submitted: %s", memory.to_summary_line())
+
         self.text_input.delete("1.0", "end")
 
         dispatch_memory_item(memory, self.perception.input_queue, getattr(self.perception, 'loop', None))
 
     def on_msg_role_change(self, *args):
         role_value = self.message_role_var.get()
+        logger.info("[PerceptionGUI.on_msg_role_change] Role changed to: %s", role_value)
+
         if role_value == "profile_adjust":
             example_json = json.dumps(PROFILE_DELTA_TEMPLATE, indent=2)
             self.text_input.delete("1.0", "end")
             self.text_input.insert("1.0", example_json)
+            logger.info("[PerceptionGUI.on_msg_role_change] Inserted example profile adjustment JSON.")
 
         elif role_value == "feedback":
             example_feedback = {
@@ -363,10 +372,11 @@ class PerceptionGUI:
             feedback_json = json.dumps(example_feedback, indent=2)
             self.text_input.delete("1.0", "end")
             self.text_input.insert("1.0", feedback_json)
+            logger.info("[PerceptionGUI.on_msg_role_change] Inserted example feedback JSON.")
 
     def stop_agent(self):
         if not hasattr(self, "perception") or not getattr(self.perception, "input_queue", None):
-            print("[PerceptionGUI] Input queue not available.")
+            logger.warning("[PerceptionGUI.stop_agent] Input queue not available.")
             return
 
         try:
@@ -374,14 +384,15 @@ class PerceptionGUI:
                 self.perception.input_queue.put({"input": "stop", "terminate": True}),
                 getattr(self.perception, 'loop', None)
             )
-            print("[PerceptionGUI] Stop command sent ✅")
+            logger.info("[PerceptionGUI.stop_agent] Stop command sent ✅")
         except (RuntimeError, CancelledError) as error:
-            print("[PerceptionGUI] Error sending stop command:", error)
+            logger.error("[PerceptionGUI.stop_agent] Error sending stop command: %s", error)
 
     def view_task_detail(self):
         selected_items = self.task_table.selection()
         if not selected_items:
             messagebox.showinfo("No Selection", "Please select a task first.")
+            logger.warning("[PerceptionGUI.view_task_detail] No task selected.")
             return
 
         for selected in selected_items:
@@ -400,10 +411,13 @@ class PerceptionGUI:
                 text_area.insert("1.0", json.dumps(memory.model_dump(), indent=2))
                 text_area.config(state="disabled")
 
+                logger.info("[PerceptionGUI.view_task_detail] Opened detail window for task: %s", selected)
+
     def delete_selected_tasks(self):
         selected_items = self.task_table.selection()
         if not selected_items:
             messagebox.showinfo("No Selection", "Please select tasks to delete.")
+            logger.warning("[PerceptionGUI.delete_selected_tasks] No tasks selected for deletion.")
             return
 
         confirm = messagebox.askyesno("Confirm Delete", "Are you sure you want to delete selected tasks?")
@@ -411,13 +425,17 @@ class PerceptionGUI:
             for item in selected_items:
                 if item in self.task_records:
                     del self.task_records[item]
+                    logger.debug("[PerceptionGUI.delete_selected_tasks] Deleted task record: %s", item)
                 self.task_table.delete(item)
+                logger.debug("[PerceptionGUI.delete_selected_tasks] Deleted task from table: %s", item)
             self.log_output(f"[INFO] Deleted {len(selected_items)} tasks.")
+            logger.info("[PerceptionGUI.delete_selected_tasks] Deleted %d tasks.", len(selected_items))
 
     def export_selected_tasks(self):
         selected_items = self.task_table.selection()
         if not selected_items:
             messagebox.showinfo("No Selection", "Please select tasks to export.")
+            logger.warning("[PerceptionGUI.export_selected_tasks] No tasks selected for export.")
             return
 
         export_data = []
@@ -425,32 +443,44 @@ class PerceptionGUI:
             memory = self.task_records.get(item)
             if memory:
                 export_data.append(memory.model_dump())
+                logger.debug("[PerceptionGUI.export_selected_tasks] Prepared task for export: %s", item)
 
         file_path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON Files", "*.json")])
         if file_path:
             with open(file_path, "w", encoding="utf-8") as f:
                 json.dump(export_data, f, indent=2)
             self.log_output(f"[INFO] Exported {len(export_data)} tasks to {file_path}")
+            logger.info("[PerceptionGUI.export_selected_tasks] Exported %d tasks to %s", len(export_data), file_path)
 
     def apply_filter(self):
         keyword = self.search_var.get().strip().lower()
         priority_filter = self.filter_priority_var.get()
 
+        logger.info("[PerceptionGUI.apply_filter] Applying filter with keyword: '%s', priority: '%s'", keyword,
+                    priority_filter)
+
         for item in self.task_table.get_children():
             self.task_table.delete(item)
 
+        matched_count = 0
         for tid, memory in self.task_records.items():
             if keyword and keyword not in tid.lower() and keyword not in memory.content.lower():
                 continue
             if priority_filter != "All" and memory.meta.get("priority") != priority_filter:
                 continue
+
             ts = datetime.datetime.fromtimestamp(memory.ts).isoformat()
             self.task_table.insert("", "end", iid=tid, values=(tid, memory.content, memory.meta.get("priority"), ts))
+            matched_count += 1
+
+        logger.info("[PerceptionGUI.apply_filter] Filtered and displayed %d tasks.", matched_count)
 
     def clear_log(self):
+        logger.info("[PerceptionGUI.clear_log] Clearing log display.")
         self.output_display.config(state="normal")
         self.output_display.delete("1.0", "end")
         self.output_display.config(state="disabled")
+        logger.info("[PerceptionGUI.clear_log] Log display cleared.")
 
     def log_output(self, message: str, target: str = "log"):
         widget_map = {
@@ -460,30 +490,46 @@ class PerceptionGUI:
         }
         widget = widget_map.get(target)
         if widget is None:
+            logger.warning("[PerceptionGUI.log_output] Unknown target: %s", target)
             return
+
         widget.config(state="normal")
         widget.insert("end", f"{message}\n")
         widget.see("end")
         widget.config(state="disabled")
+        logger.debug("[PerceptionGUI.log_output] Message logged to '%s'.", target)
 
     def sort_table(self, col):
+        logger.info("[PerceptionGUI.sort_table] Sorting table by column: %s", col)
         items = list(self.task_table.get_children())
-        items.sort(key=lambda iid: self.task_table.set(iid, col))
+        try:
+            items.sort(key=lambda iid: self.task_table.set(iid, col))
+        except Exception as e:
+            logger.error("[PerceptionGUI.sort_table] Sorting failed: %s", e)
+            return
+
         for index, iid in enumerate(items):
             self.task_table.move(iid, '', index)
+
+        logger.info("[PerceptionGUI.sort_table] Table sorted by column: %s", col)
 
     def select_task(self):
         if not self.task_records:
             messagebox.showerror("No Tasks", "No tasks to select.")
+            logger.warning("[PerceptionGUI.select_task] No tasks available to select.")
             return None
 
-        options = [f"{i+1}. {tid}" for i, tid in enumerate(self.task_records.keys())]
+        options = [f"{i + 1}. {tid}" for i, tid in enumerate(self.task_records.keys())]
         choice_str = "\n".join(options)
+
         selected = simpledialog.askinteger("Select Task", f"Choose task index:\n{choice_str}")
 
         if selected and 0 < selected <= len(self.task_records):
             task_id = list(self.task_records.keys())[selected - 1]
+            logger.info("[PerceptionGUI.select_task] Selected task: %s", task_id)
             return task_id
+
+        logger.warning("[PerceptionGUI.select_task] Invalid selection or cancelled.")
         return None
 
     def show_stats(self):
@@ -493,6 +539,8 @@ class PerceptionGUI:
             prio = memory.meta.get("priority", "Medium")
             if prio in priority_counts:
                 priority_counts[prio] += 1
+
+        logger.info("[PerceptionGUI.show_stats] Task priority counts: %s", priority_counts)
 
         fig, ax = plt.subplots(figsize=(5, 4))
         ax.bar(priority_counts.keys(), priority_counts.values(), color=["#e74c3c", "#f1c40f", "#2ecc71"])
@@ -508,11 +556,19 @@ class PerceptionGUI:
         canvas.get_tk_widget().pack(fill="both", expand=True)
 
         plt.close(fig)
+        logger.info("[PerceptionGUI.show_stats] Statistics window displayed.")
 
     def mainloop(self):
+        logger.info("[PerceptionGUI.mainloop] Entering main Tkinter loop.")
         self.root.mainloop()
+        logger.info("[PerceptionGUI.mainloop] Main Tkinter loop exited.")
 
 if __name__ == "__main__":
+    from logs.logging_config import setup_logging
+    setup_logging()
+
+    logger.info("[PerceptionGUI.__main__] Starting GUI in standalone test mode.")
+
     class DummyPercept:
         def __call__(self, input_data):
             content = input_data["input"]
@@ -526,9 +582,12 @@ if __name__ == "__main__":
                 content=content,
                 meta={},
                 ts=time.time()
-            ) # type: ignore
+            )  # type: ignore
+            logger.info("[DummyPercept] Created dummy MemoryItem with content: %s", content)
             return {"events": [memory]}
 
     root_win = tk.Tk()
     gui_app = PerceptionGUI(DummyPercept(), root_win)
+    logger.info("[PerceptionGUI.__main__] GUI instance created, entering main loop.")
     gui_app.mainloop()
+    logger.info("[PerceptionGUI.__main__] GUI main loop exited.")

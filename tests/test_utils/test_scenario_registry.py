@@ -46,7 +46,7 @@ def test_registry_canonicalise_with_real_llm():
     tmp_file = tempfile.NamedTemporaryFile(delete=False)
     tmp_file.close()
 
-    registry = ScenarioRegistry(path=tmp_file.name, llm=llm)
+    registry = ScenarioRegistry(llm=llm)
     registry.data = {}
 
     name = registry.canonicalise("New scenario to test DeepSeek LLM")
@@ -64,7 +64,7 @@ def test_listener_with_real_llm():
     tmp_file = tempfile.NamedTemporaryFile(delete=False)
     tmp_file.close()
 
-    registry = ScenarioRegistry(path=tmp_file.name, llm=llm)
+    registry = ScenarioRegistry(llm=llm)
     registry.data = {}
 
     called = []

@@ -23,7 +23,9 @@ REWARD_CONFIG_PATH = str(BASE_DIR/ "src" /"meta_strategy" /"industrial_reward_cf
 # ===================================================================
 def load_reward_config(path=REWARD_CONFIG_PATH):
     with open(path, "r") as f:
-        return yaml.safe_load(f)
+        config = yaml.safe_load(f)
+    logger.debug(f"[Utils] Loaded reward config from {path}: {config}")
+    return config
 
 def compute_structured_industrial_reward(
         feedback,
@@ -31,21 +33,28 @@ def compute_structured_industrial_reward(
         coefficients,
         threshold_energy
 ):
+    logger.debug(f"[Utils] Computing reward from feedback: {feedback}")
+
     # Safety reward
     R_s = 0.0 if feedback.get('safety_violation', False) else 1.0
 
-    # Target reward (success rate - defect rate)
+    # Target reward
     success_rate = feedback.get('batch_success_rate', 1.0)
     defect_rate = feedback.get('defect_rate', 0.0)
     R_target = max(0, success_rate - defect_rate)
 
     # Efficiency reward
     cycle = feedback.get('cycle_time', 100.0)
-    R_eff = max(0, (120 - cycle) / 120)  # Assuming 120 is nominal max cycle time
+    R_eff = max(0, (120 - cycle) / 120)
 
     # Energy reward
     energy = feedback.get('energy_consumption', 50.0)
     R_energy = max(0, (threshold_energy - energy) / threshold_energy)
+
+    logger.debug(
+        f"[Utils] Components - Safety: {R_s}, Target: {R_target:.4f}, "
+        f"Efficiency: {R_eff:.4f}, Energy: {R_energy:.4f}"
+    )
 
     # Total reward
     reward = (
@@ -54,6 +63,8 @@ def compute_structured_industrial_reward(
         weights.get('w_efficiency', 1.0) * R_eff * coefficients.get('efficiency', 1.0) +
         weights.get('w_energy', 1.0) * R_energy * coefficients.get('energy', 1.0)
     )
+
+    logger.info(f"[Utils] Computed structured industrial reward: {reward:.4f}")
     return reward
 
 # ===================================================================
@@ -70,6 +81,7 @@ class ReasoningStrategyMetaController(BaseStrategyController):
                  cfg_path: str = STRATEGY_CONFIG_PATH,
                  default_weight: float = 1.0):
         super().__init__(reasoner_map, cfg_path, default_weight)
+        logger.info(f"[ReasoningStrategyMetaController] Initialized with reasoners: {list(reasoner_map.keys())}")
 
     def update_reasoner(
             self,
@@ -80,37 +92,48 @@ class ReasoningStrategyMetaController(BaseStrategyController):
         """
         Update reasoner using reward plus optional reflection meta-information.
         """
+        logger.info(f"[ReasoningStrategyMetaController] Updating reasoner '{strategy}' with reward: {reward}")
+
         self.update_reward(strategy, reward)
 
-        # Dynamic amount based on reward size, capped
         dynamic_amount = min(abs(reward), 0.2)
-
         if reward >= 0:
+            logger.debug(f"[ReasoningStrategyMetaController] Reinforcing reasoner '{strategy}' by {dynamic_amount}")
             self.reinforce(strategy, amount=dynamic_amount)
         else:
+            logger.debug(f"[ReasoningStrategyMetaController] Penalizing reasoner '{strategy}' by {dynamic_amount}")
             self.penalize(strategy, amount=dynamic_amount)
 
-        # Optional reflection-based feedback
         if reflection_meta:
+            logger.debug(f"[ReasoningStrategyMetaController] Reflection meta provided: {reflection_meta}")
+
             reflection_amount = 0.1
             if reflection_meta.get("success", False):
+                logger.debug(f"[ReasoningStrategyMetaController] Additional reinforce from reflection meta (+{reflection_amount})")
                 self.reinforce(strategy, amount=reflection_amount)
             else:
+                logger.debug(f"[ReasoningStrategyMetaController] Additional penalize from reflection meta (-{reflection_amount})")
                 self.penalize(strategy, amount=reflection_amount)
 
         self.decay_weights(decay_factor=0.99)
+        logger.info(f"[ReasoningStrategyMetaController] Update complete for reasoner '{strategy}'")
 
     # ------------------------------------------------------------------ #
     #                       Event hooks for CognitionBase
     # ------------------------------------------------------------------ #
     def on_result(self, strategy: str, reward: float):
         """Record reward for a finished reasoning step."""
+        logger.info(f"[ReasoningStrategyMetaController] on_result called for '{strategy}' with reward: {reward}")
         self.update_reward(strategy, reward)
 
     def compute_task_feedback_score(self, feedback: dict) -> float:
         """Extract a numeric score from task‑level feedback dict."""
+        logger.debug(f"[ReasoningStrategyMetaController] Computing task feedback score from: {feedback}")
         cfg = load_reward_config()
         weights = cfg['reward_weights']
         coefficients = cfg['reward_coefficients']
         threshold_energy = cfg['threshold_energy']
-        return compute_structured_industrial_reward(feedback, weights, coefficients, threshold_energy)
+
+        score = compute_structured_industrial_reward(feedback, weights, coefficients, threshold_energy)
+        logger.info(f"[ReasoningStrategyMetaController] Task feedback score computed: {score:.4f}")
+        return score

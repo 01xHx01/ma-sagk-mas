@@ -25,8 +25,11 @@ from src.agents_modules.memory.memory_item import MemoryItem
 from config import COGNITION_ADAPTER_PROMPT, ENV
 
 # ===================================================================
-#                             Environment & default constants
+#                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
+import logging
+logger = logging.getLogger(__name__)
+
 NEO4J_URI=ENV["NEO4J_URI"]
 NEO4J_USER=ENV["NEO4J_USERNAME"]
 NEO4J_PASSWORD=ENV["NEO4J_PASSWORD"]
@@ -58,24 +61,20 @@ class CognitionAdapter:
             reflection_item: MemoryItem,
             llm
     ) -> dict:
-        """
-        Use an external LLM with LangChain Pydantic parser to generate a strict cognition_reflection structure.
-        """
-        print("[CognitionAdapter] convert_reflection_to_correction using LangChain parser.")
+        logger.info("[CognitionAdapter.convert_reflection_to_correction] Converting reflection to correction using LLM.")
 
         if reflection_item.type != "reflection":
+            logger.warning("[CognitionAdapter.convert_reflection_to_correction] Invalid item type, expected 'reflection'.")
             return {}
 
         try:
             data = json.loads(reflection_item.content)
         except Exception as e:
-            print(f"[Adapter] Failed to parse reflection content: {e}")
+            logger.error(f"[CognitionAdapter.convert_reflection_to_correction] Failed to parse reflection content: {e}")
             return {}
 
-        # Create parser
         parser = PydanticOutputParser(pydantic_object=CognitionReflection)
 
-        # Create prompt
         prompt_template = COGNITION_ADAPTER_PROMPT
         prompt = PromptTemplate(
             template=prompt_template,
@@ -87,14 +86,12 @@ class CognitionAdapter:
 
         try:
             llm_output = llm.invoke(full_prompt)
-            if hasattr(llm_output, "content"):
-                raw_text = llm_output.content
-            else:
-                raw_text = llm_output
+            raw_text = llm_output.content if hasattr(llm_output, "content") else llm_output
             parsed = parser.parse(raw_text)
+            logger.info("[CognitionAdapter.convert_reflection_to_correction] Conversion successful.")
             return parsed.model_dump()
         except Exception as e:
-            print(f"[Adapter] LLM or parser failed: {e}")
+            logger.error(f"[CognitionAdapter.convert_reflection_to_correction] LLM or parser failed: {e}")
             return {}
 
 # ===================================================================
@@ -113,15 +110,13 @@ class MemoryAdapter:
                                            auth=(NEO4J_USER, NEO4J_PASSWORD))
 
     def save_to_neo4j(self, transition_model):
-        """
-        Saving the TransitionModel's NetworkX graph to Neo4j
-        """
+        logger.info("[MemoryAdapter.save_to_neo4j] Saving TransitionModel graph to Neo4j.")
+
         if not self.driver:
-            print("⚠️ [MemoryAdapter] Neo4j driver not configured.")
+            logger.warning("[MemoryAdapter.save_to_neo4j] Neo4j driver not configured.")
             return
 
         with self.driver.session() as session:
-            # Save Nodes
             for node_id in transition_model.graph.nodes:
                 node_data = transition_model.graph.nodes[node_id]
                 session.run("""
@@ -129,7 +124,6 @@ class MemoryAdapter:
                     SET n += $props
                 """, id=node_id, props=node_data)
 
-            # Save Edges
             for source, target, edge_data in transition_model.graph.edges(data=True):
                 action = edge_data.get("action")
                 metadata = edge_data.get("metadata", {}).copy()
@@ -139,21 +133,19 @@ class MemoryAdapter:
                     MATCH (a:State {id: $source_id}), (b:State {id: $target_id})
                     MERGE (a)-[r:TRANSITION {action: $action}]->(b)
                     SET r += $props
-                """, source_id=source, target_id=target,
-                       action=action, props=edge_data.get("metadata", {}))
+                """, source_id=source, target_id=target, action=action, props=edge_data.get("metadata", {}))
 
-        print("✅ [MemoryAdapter] TransitionModel graph saved to Neo4j.")
+        logger.info("[MemoryAdapter.save_to_neo4j] TransitionModel graph saved successfully.")
+
 
     def load_from_neo4j(self, transition_model):
-        """
-        Read graph from Neo4j and rebuild NetworkX + state_id_map
-        """
+        logger.info("[MemoryAdapter.load_from_neo4j] Loading TransitionModel graph from Neo4j.")
+
         if not self.driver:
-            print("⚠️ [MemoryAdapter] Neo4j driver not configured.")
+            logger.warning("[MemoryAdapter.load_from_neo4j] Neo4j driver not configured.")
             return
 
         with self.driver.session() as session:
-            # Query all edges, including node attributes
             result = session.run("""
                 MATCH (a:State)-[r:TRANSITION]->(b:State)
                 RETURN a, b, r
@@ -170,36 +162,29 @@ class MemoryAdapter:
                 source_id = a["id"]
                 target_id = b["id"]
 
-                # Adding nodes and attributes
                 graph.add_node(source_id, **dict(a))
                 graph.add_node(target_id, **dict(b))
 
-                # Adding edges and attributes
-                graph.add_edge(source_id, target_id,
-                               action=r.get("action"),
-                               metadata=dict(r))
+                graph.add_edge(source_id, target_id, action=r.get("action"), metadata=dict(r))
 
-                # Restore state_id_map
                 if source_id not in state_id_map and "state_json" in a:
                     state_id_map[source_id] = a["state_json"]
                 if target_id not in state_id_map and "state_json" in b:
                     state_id_map[target_id] = b["state_json"]
 
-            # Update TransitionModel internal graph
             transition_model.graph = graph
             transition_model.state_id_map = state_id_map
             transition_model.hash_index = {}
 
-            # Rebuilding hash_index
             for source, target, edge_data in graph.edges(data=True):
                 action = edge_data.get("action")
                 if action:
                     transition_model.hash_index[(source, action)] = target
 
-        print("✅ [MemoryAdapter] TransitionModel graph loaded from Neo4j.")
+        logger.info("[MemoryAdapter.load_from_neo4j] TransitionModel graph loaded successfully.")
 
     def close(self):
-        """Close Neo4j driver cleanly to avoid DeprecationWarning."""
         if self.driver is not None:
             self.driver.close()
             self.driver = None
+            logger.info("[MemoryAdapter.close] Neo4j driver closed.")

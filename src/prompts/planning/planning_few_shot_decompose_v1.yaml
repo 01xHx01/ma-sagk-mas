@@ -1,0 +1,97 @@
+template: |
+  Here are some example decompositions to inspire your planning:
+  
+  Example Plan JSON:
+  {{
+    "subtasks": [
+      {{
+        "description": "Analyze the current manufacturing line to identify critical inspection and sorting points.",
+        "estimated_steps": 3,
+        "dependencies": [],
+        "step": "analyze_line",
+        "params": {{
+          "focus": "inspection & sorting"
+        }}
+      }},
+      {{
+        "description": "Configure vision sensors and 3D cameras for detecting defects and part orientations.",
+        "estimated_steps": 4,
+        "dependencies": ["Analyze the current manufacturing line to identify critical inspection and sorting points."],
+        "step": "setup_sensors",
+        "params": {{
+          "sensor_type": "3D vision",
+          "detection_threshold": "high"
+        }}
+      }},
+      {{
+        "description": "Program robotic arms to pick defective items and place them into the rejection bin.",
+        "estimated_steps": 3,
+        "dependencies": ["Configure vision sensors and 3D cameras for detecting defects and part orientations."],
+        "step": "program_pick_place",
+        "params": {{
+          "target_bin": "rejection",
+          "precision_level": "0.5 mm"
+        }}
+      }},
+      {{
+        "description": "Program robots to sort good items into categorized trays based on type.",
+        "estimated_steps": 3,
+        "dependencies": ["Program robotic arms to pick defective items and place them into the rejection bin."],
+        "step": "program_sort",
+        "params": {{
+          "categories": ["type A", "type B", "type C"]
+        }}
+      }},
+      {{
+        "description": "Integrate the inspection and robotic sorting system with the main PLC and safety systems.",
+        "estimated_steps": 2,
+        "dependencies": ["Program robots to sort good items into categorized trays based on type."],
+        "step": "integrate_system",
+        "params": {{
+          "protocol": "Profinet",
+          "safety_cert": "SIL2"
+        }}
+      }},
+      {{
+        "description": "Perform end-to-end testing and calibrate cycle time to meet production throughput.",
+        "estimated_steps": 2,
+        "dependencies": ["Integrate the inspection and robotic sorting system with the main PLC and safety systems."],
+        "step": "test_calibrate",
+        "params": {{
+          "target_throughput": "500 units/hour"
+        }}
+      }}
+    ]
+  }}
+  
+  ## TASK
+  Goal (from perception): {goal}
+
+  ## CONTEXT
+
+  ### Memory Context
+  Here are some memories of similar scenes in the past:
+  {memory_context}
+
+  ### Predicted World States
+  The following are the possible states of different actions:
+  {predicted_states}
+
+  ## CONSTRAINTS
+  Choose the action `step` strictly from the list below; **DO NOT invent new steps**.
+  {steps_block}
+  
+  ## OUTPUT FORMAT
+  {format_instructions}
+
+  Remember: Only return JSON. Each subtask must include fields: 
+  - description, 
+  - estimated_steps, 
+  - dependencies, 
+  - step, 
+  - params
+
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/13"

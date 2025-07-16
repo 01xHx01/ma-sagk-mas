@@ -4,12 +4,9 @@
 
 # ========== Standard Library ==========
 from __future__ import annotations
-import json
 import logging
-import os
-from typing import Any, Dict, Optional, List, Tuple
-from copy import deepcopy
-from pydantic import BaseModel, Field
+from typing import Any, Dict, Optional, List, Tuple, Type
+from pydantic import BaseModel
 
 # ========== Third-Party Packages ==========
 
@@ -19,16 +16,10 @@ from .got_manager import GoTManager
 from .learning import MultiTierLearning, ImmediateLearningManager
 from .reasoning_meta_strategy_controller import ReasoningStrategyMetaController, load_reward_config
 from .planning_meta_strategy_controller import PlanningStrategyController
-from .planning import (
-    LeastToMostPlanner,
-    FewShotPlanner,
-    CoTDecompPlanner,
-    FastMinimalPlanner,
-)
+from .planning import PLANNER_FACTORY, build_planner
 from .reasoning import REASONER_FACTORY, build_reasoner
 from src.agents_modules.profiling import Profile
 from src.agents_modules.memory.memory_item import MemoryItem
-from config import LOG_DIR
 
 # ===================================================================
 #                   Environment & default constants
@@ -52,85 +43,93 @@ class CognitionBase:
             llm=llm,
         )
 
-        planners = {
-            "least_to_most": LeastToMostPlanner(),
-            "few_shot": FewShotPlanner(),
-            "cot_decomp": CoTDecompPlanner(),
-            "fast_minimal": FastMinimalPlanner(),
-        }
-        self.planner_controller = PlanningStrategyController(planners=planners)
+        self.planner_controller = PlanningStrategyController(
+            planners={k: v for k, v in PLANNER_FACTORY.items() if v is not None},
+        )
+        self._planer_cache: dict[str, Any] = {}
         self._last_planner: Optional[str] = None
 
         self.reasoning_controller = ReasoningStrategyMetaController(
             reasoner_map={k: v for k, v in REASONER_FACTORY.items() if v is not None},
         )
         self._reasoner_cache: dict[str, Any] = {}
-        self._last_strategy: Optional[str] = None
+        self._last_reasoner: Optional[str] = None
 
         self.llm = llm
+        logger.info("Initialized CognitionBase with planners and reasoners.")
 
     def plan(
             self,
             goal: str,
+            scenario: str,
             context: Dict[str, Any],
             action_registry: dict = None
-    ) -> List[Dict[str, Any]]:
-        ctx_label = (
-            context.get("scenario")
-            or context.get("domain")
-            or context.get("project")
-            or "default"
-        )
+    ) -> Tuple[str,List[Dict[str, Any]]]:
+        ctx_label = scenario
+        logger.debug(f"[Plan] Context label: {ctx_label}, Goal: {goal}")
 
         self.planner_controller.select_or_create_by_scenario(ctx_label)
         planner_name = self.planner_controller.select()
-        planner = self.planner_controller.agent_map.get(planner_name) or self.planner_controller.agent_map["least_to_most"]
+        logger.info(f"[Plan] Selected planner: {planner_name}")
+
+        if planner_name not in self._planer_cache:
+            try:
+                planner_instance = build_planner(planner_name)
+                self._planer_cache[planner_name] = planner_instance
+            except ValueError as e:
+                logger.warning(f"[Plan] Planner '{planner_name}' not found, fallback to 'least_to_most': {e}")
+                planner_instance = build_planner(planner_name)
+                self._planer_cache[planner_name] = planner_instance
+
+        planner = self._planer_cache[planner_name]
+
         available_steps = list(action_registry.keys()) if action_registry else []
+        logger.debug(f"[Plan] Available steps: {available_steps}")
+
         subtasks = planner.decompose(
-            goal = goal,
+            goal=goal,
             context=context,
             llm=self.llm,
             available_steps=available_steps
         )
+        logger.info(f"[Plan] Decomposed into {len(subtasks)} subtasks")
+
         self._last_planner = planner_name
-        return subtasks
+        return planner_name, subtasks
 
     def reason(
             self,
+            scenario: str,
             observation: str,
-            ctx: Dict[str, Any]
+            ctx: Dict[str, Any],
+            schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        ctx_label = (
-            ctx.get("scenario")
-            or ctx.get("domain")
-            or ctx.get("project")
-            or "default"
-        )
-        logger.info("[Reasoning] ctx_label:", ctx_label)
-        if isinstance(ctx_label, dict):
-            ctx_label = ctx_label.get("answer", "default")
-        elif not isinstance(ctx_label, str):
-            ctx_label = "default"
+        ctx_label = scenario
+        logger.debug(f"[Reason] Context label: {ctx_label}, Observation: {observation}")
+
         self.reasoning_controller.select_or_create_by_scenario(ctx_label)
         strategy_name = self.reasoning_controller.select()
-        self._last_strategy = strategy_name
+        logger.info(f"[Reason] Selected strategy: {strategy_name}")
 
         if strategy_name not in self._reasoner_cache:
             cls = self.reasoning_controller.agent_map.get(strategy_name) or self.reasoning_controller.agent_map["cot"]
             self._reasoner_cache[strategy_name] = cls()
-        reasoner = self._reasoner_cache[strategy_name]
+            logger.debug(f"[Reason] Created new reasoner instance for strategy: {strategy_name}")
 
-        if "context_snips" not in ctx:
-            ctx["context_snips"] = []
+        reasoner = self._reasoner_cache[strategy_name]
+        if hasattr(reasoner, "injected_reflections"):
+            if ctx.get("last_reflection"):
+                reasoner.injected_reflections.append(ctx["last_reflection"])
+                reasoner.injected_reflections = reasoner.injected_reflections[-3:]
 
         thought = reasoner.think(observation, {"llm": self.llm, **ctx})
-        decision = reasoner.decide(thought, {"llm": self.llm, **ctx})
+        logger.debug(f"[Reason] Generated thought: {thought}")
 
-        return {
-            "strategy": strategy_name,
-            "thought": thought,
-            "decision": decision
-        }
+        decision = reasoner.decide(thought, {"llm": self.llm, **ctx}, schema)
+        logger.debug(f"[Reason] Made decision: {decision}")
+
+        self._last_reasoner = strategy_name
+        return {"strategy": strategy_name, "thought": thought, "decision": decision}
 
     def learn_immediate(
             self,
@@ -138,23 +137,25 @@ class CognitionBase:
             strategy: str,
             task_type: str,
     ):
-        immediate_learning_output = self.learning.immediate(
-            refined_fewshots=refined_fewshots,
-            strategy=strategy,
-            task_type=task_type,
-        )
+        logger.info(f"[Learn Immediate] Strategy: {strategy}, Task type: {task_type}, Fewshots count: {len(refined_fewshots)}")
+        output = self.learning.immediate(refined_fewshots=refined_fewshots, strategy=strategy, task_type=task_type)
+        logger.debug(f"[Learn Immediate] Output: {output}")
+        return output
 
-        return immediate_learning_output
-
-    def learn_short_term(self, thought: str, action: Dict[str, Any], result: Dict[str, Any], *,
-                         goal: str, context: ContextSchema, strategy: str, task_id: str, agent_id: str,
-                         used_reasoner_name: str) -> Tuple[dict, Optional[Dict[str, Any]]]:
-        if context.task_type in ["physical_simulation", "control_loop"]:
-            level = "low"
-        elif context.task_type in ["adaptive_strategy", "exploration"]:
-            level = "mid"
-        else:
-            level = "high"
+    def learn_short_term(
+            self,
+            thought: str,
+            action: Dict[str, Any],
+            result: Dict[str, Any],
+            *,
+            level: str,
+            context: ContextSchema,
+            strategy: str,
+            task_id: str,
+            agent_id: str,
+            used_reasoner_name: str
+    ) -> Tuple[dict, Optional[Dict[str, Any]]]:
+        logger.debug(f"[Learn Short Term] Level determined: {level}")
 
         learning_output = self.learning.short_term(
             thought=thought,
@@ -172,9 +173,11 @@ class CognitionBase:
             planner_weights=self.planner_controller.cfg.get(self.planner_controller.current_context, {}),
             level=level,
         )
+        logger.debug(f"[Learn Short Term] Output: {learning_output}")
 
         context.last_reflection = learning_output.get("reflection_layer")
         context.meta_strategy_advice = learning_output.get("meta_strategy_feedback")
+        logger.debug(f"[Learn Short Term] Updated context reflection and meta strategy advice")
 
         correction_payload = learning_output.get("correction_payload")
         meta_strategy_feedback = learning_output.get("meta_strategy_feedback")
@@ -188,7 +191,10 @@ class CognitionBase:
         return learning_output, correction_payload
 
     def learn_long_term(self, episodes: List[MemoryItem], *, task_id: str, agent_id: str):
-        return self.learning.long_term(episodes=episodes, task_id=task_id, agent_id=agent_id)
+        logger.info(f"[Learn Long Term] Task: {task_id}, Agent: {agent_id}, Episodes count: {len(episodes)}")
+        output = self.learning.long_term(episodes=episodes, task_id=task_id, agent_id=agent_id)
+        logger.debug(f"[Learn Long Term] Output: {output}")
+        return output
 
     def learn_task_feedback(
             self,
@@ -199,6 +205,8 @@ class CognitionBase:
             strategy: Optional[str] = None,
             planner_name: Optional[str] = None
     ):
+        logger.info(f"[Learn Task Feedback] Agent: {agent_id}, Feedback keys: {list(feedback.keys())}")
+
         cfg = load_reward_config()
         alpha = cfg.get("alpha", 0.7)
         external_reward_r = self.reasoning_controller.compute_task_feedback_score(feedback)
@@ -207,20 +215,27 @@ class CognitionBase:
 
         if context.meta_strategy_advice:
             for fb in context.meta_strategy_advice.get("reasoner_feedback", []):
-                if fb.name == (strategy or self._last_strategy or "cot"):
+                if fb.name == (strategy or self._last_reasoner or "cot"):
                     internal_reward_r = fb.suggested_reward
             for fb in context.meta_strategy_advice.get("planner_feedback", []):
                 if fb.name == (planner_name or self._last_planner or "least_to_most"):
                     internal_reward_p = fb.suggested_reward
 
         final_reward_r = alpha * internal_reward_r + (1 - alpha) * external_reward_r
-        self.reasoning_controller.on_result(strategy or self._last_strategy or "cot", final_reward_r)
+        logger.debug(f"[Learn Task Feedback] Final reasoner reward: {final_reward_r}")
+
+        self.reasoning_controller.on_result(strategy or self._last_reasoner or "cot", final_reward_r)
 
         if hasattr(self.planner_controller, "compute_task_feedback_score"):
             reward_p = self.planner_controller.compute_task_feedback_score(feedback)
-            self.planner_controller.update_reward(planner_name or self._last_planner or "least_to_most", reward_p)
+            logger.debug(f"[Learn Task Feedback] Planner reward: {reward_p}")
+            self.planner_controller.update_reward(planner_name
+                                                  or self._last_planner
+                                                  or "least_to_most",
+                                                  reward_p)
 
     def update_context(self, context_label: str):
+        logger.info(f"[Update Context] Context label: {context_label}")
         self.planner_controller.select_or_create_by_scenario(context_label)
         self.reasoning_controller.select_or_create_by_scenario(context_label)
 
@@ -237,13 +252,15 @@ class CognitionBase:
         self.reasoning_controller.update_reasoner(strategy=strategy, reward=reward, reflection_meta=reflection_meta)
 
     def report_status(self) -> Dict[str, Any]:
-        return {
+        status = {
             "planner": self.planner_controller.report() if hasattr(self.planner_controller, "report") else {},
             "reasoner": self.reasoning_controller.report() if hasattr(self.reasoning_controller, "report") else {},
             "learning": {
                 "few_shot_cache_size": len(self.immediate_mgr.fewshot_pool)
             },
         }
+        logger.debug(f"[Report Status] {status}")
+        return status
 
 # ===================================================================
 #                             CLASS: CognitionBaseGraph
@@ -255,13 +272,9 @@ class CognitionBaseGraph:
         self.immediate_mgr = ImmediateLearningManager()
         self.learning = MultiTierLearning(immediate_mgr=self.immediate_mgr, llm=self.llm)
 
-        planners = {
-            "least_to_most": LeastToMostPlanner(),
-            "few_shot": FewShotPlanner(),
-            "cot_decomp": CoTDecompPlanner(),
-            "fast_minimal": FastMinimalPlanner(),
-        }
-        self.planner_controller = PlanningStrategyController(planners=planners)
+        self.planner_controller = PlanningStrategyController(
+            planners={k: v for k, v in PLANNER_FACTORY.items() if v is not None},
+        )
 
         self.reasoning_controller = ReasoningStrategyMetaController(
             reasoner_map={k: v for k, v in REASONER_FACTORY.items() if v is not None},

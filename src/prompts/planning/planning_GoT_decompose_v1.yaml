@@ -1,0 +1,26 @@
+template: |
+  {context_summary}
+
+  Break down the following subtask into at most {max_branch} finer subtasks.
+
+  Subtask to decompose: {parent_content}
+  Available steps:
+  {steps_block}
+
+  When providing subtasks, strictly follow these rules:
+  - Provide up to {max_branch} subtasks in a JSON list.
+  - Each subtask should only contain the field `description`.
+  - Do not invent additional structure or commentary.
+  - Only return JSON in the format: {{"subtasks": [{{"description": "analyze_data"}}, ... ]}}
+  - Return the output strictly in valid JSON format (use double quotes for keys and string values). 
+  - Do not use single quotes. 
+  - Do not include any explanation text.
+  - When providing each subtask, ensure it can be directly executed later as:
+    primary = self.action_sys.execute_action(st["step"], st.get("params", {{}}))
+
+  {format_instructions}
+
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/13"

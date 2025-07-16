@@ -1,5 +1,11 @@
 {
+  "listener_test": {
+    "desc": "listener_test"
+  },
   "default": {
     "desc": "fallback when context unclear"
+  },
+  "bottle_sorting": {
+    "desc": "bottle_sorting"
   }
 }

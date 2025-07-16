@@ -35,23 +35,31 @@ class PlanningStrategyController(BaseStrategyController):
                  cfg_path: str = STRATEGY_CONFIG_PATH,
                  default_weight: float = 1.0):
         super().__init__(planners, cfg_path, default_weight)
+        logger.info(f"[PlanningStrategyController] Initialized with planners: {list(planners.keys())}")
 
     def update_planner(self, planner: str, reward: float):
         """
         Update planner statistics and apply stable small-step reinforcement or penalization.
         """
+        logger.info(f"[PlanningStrategyController] Updating planner '{planner}' with reward: {reward}")
+
         self.update_reward(planner, reward)
 
-        # Small fixed-step updates
         step_size = 0.05
         if reward >= 0:
+            logger.debug(f"[PlanningStrategyController] Reinforcing planner '{planner}' by {step_size}")
             self.reinforce(planner, amount=step_size)
         else:
+            logger.debug(f"[PlanningStrategyController] Penalizing planner '{planner}' by {step_size}")
             self.penalize(planner, amount=step_size)
 
-        # Periodic decay to prevent permanent dominance
+        logger.debug("[PlanningStrategyController] Decaying all planner weights (factor 0.99) to avoid dominance")
         self.decay_weights(decay_factor=0.99)
+
+        logger.info(f"[PlanningStrategyController] Update complete for planner '{planner}'")
 
     def select_planner(self):
         """Alias for `select()` kept for backward compatibility."""
-        return self.select()
+        selected = self.select()
+        logger.info(f"[PlanningStrategyController] Selected planner: {selected}")
+        return selected

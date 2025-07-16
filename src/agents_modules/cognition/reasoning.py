@@ -6,10 +6,13 @@
 from __future__ import annotations
 import random
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections import Counter
-from typing import Dict, Any, List, Optional
+from tempfile import template
+from typing import Dict, Any, List, Optional, Type, Annotated
 from pathlib import Path
+from pydantic import BaseModel
 
 # ========== Third-Party Packages ==========
 from langchain.base_language import BaseLanguageModel
@@ -20,6 +23,7 @@ from langchain.chains import (
     MultiPromptChain,
 )
 from langchain.agents import AgentExecutor, create_react_agent
+from langchain.output_parsers import PydanticOutputParser, OutputFixingParser
 
 try:
     from dspy import (
@@ -51,10 +55,14 @@ except ImportError:
     _DSPY_AVAILABLE = False
 
 # ========== Internal Application Modules ==========
+from src.prompts.prompt_registry import (
+    COT_REASONING_PROMPT,
+    TOT_REASONING_PROMPT,
+)
 from config import ENV, DEFAULT_COT_PROMPT, PROMPTS_PATHS
 
 # ===================================================================
-#                             Environment & default constants
+#                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
 logger = logging.getLogger(__name__)
 
@@ -68,8 +76,51 @@ if _DSPY_AVAILABLE and not dspy.settings.lm:
 # ===================================================================
 #                              UTILS & TYPES
 # ===================================================================
+IntermediateSteps = Annotated[List[Dict[str, Any]], "intermediate_steps"]
+
 def extract_content(out: Any) -> str:
     return out.content if hasattr(out, "content") else str(out)
+
+
+def thought_convertion(
+        schema,
+        ctx,
+        final_text
+):
+    base_parser = PydanticOutputParser(pydantic_object=schema)
+    parser = OutputFixingParser.from_llm(parser=base_parser, llm=ctx["llm"])
+    prompt = PromptTemplate(
+        template="Strictly convert the following text into a JSON object matching the schema exactly."
+                 "Output ONLY the JSON object, no explanation."
+                 "\n\nImportant: {available_steps}"
+                 "\n\nText: {text}"
+                 "\n\n{format_instructions}",
+        input_variables=["text","available_steps"],
+        partial_variables={
+            "format_instructions": parser.get_format_instructions().replace("{", "{{").replace("}", "}}")}
+    )
+    formatted_prompt = prompt.format(
+        text=final_text,
+        available_steps = ctx.get("external").get("available_steps")
+    )
+    logger.debug(f"[CoTReasoner] Formatted schema conversion prompt length: {len(formatted_prompt)} characters")
+
+    llm_response = ctx["llm"].invoke(formatted_prompt)
+    content = extract_content(llm_response)
+    logger.debug(f"[CoTReasoner] LLM response for schema conversion length: {len(content)} characters")
+
+    try:
+        schema_obj = parser.parse(content)
+        logger.info("[CoTReasoner] Schema-based decision successfully parsed.")
+        return schema_obj.dict()
+    except Exception as e:
+        logger.error(f"[CoTReasoner] Failed to parse into schema: {e}")
+        raise
+
+class ThoughtProcess(BaseModel):
+    reasoning_steps: List[Any]
+    final_answer: str
+    meta: Optional[Dict[str, Any]] = None
 
 # ===================================================================
 #                             ABSTRACT_CLASS: ReasoningStrategy
@@ -109,6 +160,7 @@ class MemoryAwareReasoner(ReasoningStrategy):
         self.recent_examples: List[str] = []
         self._few_shot_window = few_shot_window
         self.injected_reflections: List[str] = []
+        logger.info(f"[MemoryAwareReasoner] Initialized with few-shot window: {few_shot_window}")
 
     # ------------------------------------------------------------------ #
     #                       Public API Methods
@@ -117,16 +169,27 @@ class MemoryAwareReasoner(ReasoningStrategy):
         self,
         ctx: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        memory_snips: List[str] = ctx.get("context_snips", [])
+        if ctx is None:
+            ctx = {}
 
-        reflections = self.injected_reflections
+        ctx.setdefault("few_shots", [])
+        ctx.setdefault("context_snips", [])
+        ctx.setdefault("external", {})
+        ctx.setdefault("last_reflection", [])
 
-        return {
+        memory_snips = ctx.get("context_snips", [])
+        reflections = ctx.get("last_reflection", [])
+        few_shots = ctx.get("few_shots", [])
+        external = ctx.get("external", {})
+
+        gathered = {
             "memory": memory_snips,
             "reflections": reflections,
-            "few_shot": self.recent_examples[-self._few_shot_window :],
-            "external": ctx.get("external", {}),
+            "few_shot": few_shots,
+            "external": external,
         }
+        logger.debug(f"[MemoryAwareReasoner] Gathered context: memory={len(memory_snips)}, reflections={len(reflections)}, few_shot={len(few_shots)}, external_keys={list(external.keys())}")
+        return gathered
 
     @staticmethod
     def format_prefix(ctx: Dict[str, Any]) -> str:
@@ -145,13 +208,19 @@ class MemoryAwareReasoner(ReasoningStrategy):
             mem_str = "\n".join(ctx["memory"])
             sections.append(f"Relevant knowledge:\n{mem_str}")
 
-        return "\n\n".join(sections) + ("\n\n" if sections else "")
+        if ctx["external"]:
+            ext_str = "\n".join(str(x) for x in ctx["external"])
+            sections.append(f"Relevant knowledge:\n{ext_str}")
+
+        prefix = "\n\n".join(sections) + ("\n\n" if sections else "")
+        logger.debug(f"[MemoryAwareReasoner] Formatted prefix length: {len(prefix)} characters")
+        return prefix
 
     def think(
             self,
             observation: str,
             ctx: Dict[str, Any]
-    ) -> str:
+    ) -> ThoughtProcess:
         raise NotImplementedError()
 
     def decide(
@@ -167,33 +236,74 @@ class MemoryAwareReasoner(ReasoningStrategy):
 
 # ========== CoT ==========
 class CoTReasoner(MemoryAwareReasoner):
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
+    def think(
+            self,
+            observation: str,
+            ctx: Dict[str, Any]
+    ) -> ThoughtProcess:
+        logger.info(f"[CoTReasoner] Starting think() for observation: {observation[:60]}...")
+
         cpack = self.gather_context(ctx)
         prefix = self.format_prefix(cpack)
-        prompt = (
-            f"{prefix}"
-            "Think step-by-step and reference the context above if helpful.\n\n"
-            f"Observation: {observation}\nThought:"
-        )
-        return ctx["llm"].invoke(prompt).content
 
-    def decide(self, thought: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
-        answer = thought.split("Answer:")[-1].strip()
-        return {
+        base_parser = PydanticOutputParser(pydantic_object=ThoughtProcess)
+        parser = OutputFixingParser.from_llm(parser=base_parser,llm=ctx["llm"])
+        prompt = PromptTemplate(
+            template=COT_REASONING_PROMPT,
+            input_variables=["prefix", "observation"],
+            partial_variables={"format_instructions": parser.get_format_instructions()}
+        )
+        formated_prompt = prompt.format(
+            prefix = prefix,
+            observation = observation
+        )
+        logger.debug(f"[CoTReasoner] Formatted prompt length: {len(formated_prompt)} characters")
+
+        llm_response = ctx["llm"].invoke(formated_prompt)
+        content = extract_content(llm_response)
+        logger.debug(f"[CoTReasoner] LLM response length: {len(content)} characters")
+        try:
+            thought_process = parser.parse(content)
+        except Exception as e:
+            logger.error(f"[CoTReasoner] Failed to parse LLM output: {e}")
+            raise
+
+        logger.info(f"[CoTReasoner] Think step completed. Parsed successfully.")
+        return thought_process
+
+    def decide(
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[CoTReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[CoTReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
             "type": "message",
-            "content": answer
+            "content": final_text
         }
+        logger.info("[CoTReasoner] Decision constructed and returned without schema.")
+        return decision
 
 # ========== ToT ==========
 class ToTReasoner(MemoryAwareReasoner):
-    def __init__(
-            self,
-            beam: int = 3,
-            depth: int = 3
-    ):
+    def __init__(self, beam: int = 3, depth: int = 3):
         super().__init__()
         self.beam = beam
         self.depth = depth
+        self.prompt_template = TOT_REASONING_PROMPT
+        logger.info(f"[ToTReasoner] Initialized with beam={beam}, depth={depth}")
 
     def _expand(
             self,
@@ -201,35 +311,90 @@ class ToTReasoner(MemoryAwareReasoner):
             state: str,
             obs: str,
             ctx: Dict[str, Any]
-    ) -> List[str]:
-        prompt = f"{prefix}{obs}\nCurrent partial: {state}\nContinue thinking (one line):"
-        lines = extract_content(ctx["llm"].invoke(prompt)).split("\n")
-        return [ln.strip() for ln in lines if ln.strip()][: self.beam]
+    ) -> List[ThoughtProcess]:
+        logger.debug(f"[ToTReasoner] Expanding state: {state[:50]}...")
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
+        base_parser = PydanticOutputParser(pydantic_object=ThoughtProcess)
+        paser = OutputFixingParser.from_llm(parser=base_parser,llm=ctx["llm"])
+
+        prompt = PromptTemplate(
+            template=self.prompt_template,
+            input_variables=["prefix", "observation", "state"],
+            partial_variables={"format_instructions": paser.get_format_instructions()}
+        )
+
+        formatted_prompt = prompt.format(prefix=prefix, observation=obs, state=state)
+        llm_output = ctx["llm"].invoke(formatted_prompt)
+        content = extract_content(llm_output)
+
+        try:
+            parsed_obj = paser.parse(content)
+            return [parsed_obj]
+        except Exception as e:
+            logger.warning(f"[ToTReasoner] Parse failed, fallback to raw lines: {e}")
+            fallback_steps = [ln.strip() for ln in content.split("\n") if ln.strip()]
+            final_ans = fallback_steps[-1] if fallback_steps else ""
+            fallback_thought = ThoughtProcess(reasoning_steps=fallback_steps, final_answer=final_ans)
+            return [fallback_thought]
+
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[ToTReasoner] Starting think() for observation: {observation[:60]}...")
+
         cpack = self.gather_context(ctx)
         prefix = self.format_prefix(cpack)
 
-        frontier: List[tuple[str, float]] = [("", 0.0)]
-        for _ in range(self.depth):
-            cand_list: List[tuple[str, float]] = []
-            for state, _ in frontier:
-                for cand in self._expand(prefix, state, observation, ctx):
-                    score = random.random()
+        initial_thought = ThoughtProcess(reasoning_steps=[], final_answer="")
+        frontier: List[tuple[ThoughtProcess, float]] = [(initial_thought, 0.0)]
+        logger.debug(f"[ToTReasoner] Initial frontier: {frontier}")
+
+        for level in range(self.depth):
+            logger.debug(f"[ToTReasoner] Expanding level {level + 1}/{self.depth}")
+            cand_list: List[tuple[ThoughtProcess, float]] = []
+
+            for state_obj, _ in frontier:
+                expansions = self._expand(prefix, state_obj.final_answer, observation, ctx)
+                for cand in expansions:
+                    score = random.random()  # Placeholder for actual score (e.g., model log-prob)
                     cand_list.append((cand, score))
-            frontier = sorted(cand_list, key=lambda x: x[1], reverse=True)[: self.beam]
-        return frontier[0][0] if frontier else ""
+                    logger.debug(f"[ToTReasoner] "
+                                 f"Candidate: {cand.final_answer[:50]}..., "
+                                 f"Score: {score:.4f}")
+
+            # Keep top `beam` candidates
+            frontier = sorted(cand_list, key=lambda x: x[1], reverse=True)[:self.beam]
+            logger.debug(
+                f"[ToTReasoner] Frontier after level {level + 1}: "
+                f"{[(cand.final_answer[:30], round(sc, 3)) for cand, sc in frontier]}"
+            )
+
+        final_thought = frontier[0][0] if frontier else ThoughtProcess(reasoning_steps=[], final_answer="")
+        logger.info(f"[ToTReasoner] Think step completed. Final answer: {final_thought.final_answer[:60]}...")
+        return final_thought
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "message", "content": thought}
+        logger.info("[ToTReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[ToTReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[ToTReasoner] Decision constructed and returned without schema.")
+        return decision
 
 # ===================================================================
 # DSPy-based reasoners
@@ -274,22 +439,53 @@ class DSPyCoTReasoner(DSPyReasonerBase):
     def __init__(self):
         super().__init__()
         self.program = ChainOfThought(signature=CoTSignature)
+        logger.info("[DSPyCoTReasoner] Initialized with DSPy ChainOfThought program.")
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
-        question = self.format_prefix(self.gather_context(ctx)) + observation
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[DSPyCoTReasoner] Starting think() for observation: {observation[:60]}...")
+
+        context_pack = self.gather_context(ctx)
+        prefix = self.format_prefix(context_pack)
+        question = prefix + observation
+
+        logger.debug(f"[DSPyCoTReasoner] Full question length: {len(question)} characters.")
+
         res = self.program(question=question)
-        return f"{res.rationale}\nAnswer: {res.answer}"
+        rationale = getattr(res, "rationale", "")
+        answer = getattr(res, "answer", "")
+
+        logger.debug(f"[DSPyCoTReasoner] Rationale length: {len(rationale)}. Answer: {answer[:50]}...")
+
+        reasoning_steps = rationale.split("\n") if rationale else []
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=answer)
+        logger.info(f"[DSPyCoTReasoner] Think step completed. Returning combined output.")
+
+        return tp
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "message", "content": thought.split("Answer:")[-1].strip()}
+        logger.info("[DSPyCoTReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[DSPyCoTReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[DSPyCoTReasoner] Decision constructed and returned without schema.")
+        return decision
     
 # ========== DSPy-ReAct ==========    
 class DSPyReActReasoner(DSPyReasonerBase):
@@ -300,146 +496,289 @@ class DSPyReActReasoner(DSPyReasonerBase):
             tools=tools or [],
             max_iters=5
         )
+        logger.info(f"[DSPyReActReasoner] Initialized with tools: {tools if tools else '[]'}, max_iters=5")
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
-        question = self.format_prefix(self.gather_context(ctx)) + observation
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[DSPyReActReasoner] Starting think() for observation: {observation[:60]}...")
+
+        context_pack = self.gather_context(ctx)
+        prefix = self.format_prefix(context_pack)
+        question = prefix + observation
+
+        logger.debug(f"[DSPyReActReasoner] Full question length: {len(question)} characters.")
+
         res = self.agent(question=question)
-        return res.answer if hasattr(res, "answer") else str(res)
+        answer = getattr(res, "answer", None)
+
+        if answer:
+            logger.debug(f"[DSPyReActReasoner] Received answer length: {len(answer)}.")
+        else:
+            logger.warning("[DSPyReActReasoner] No answer attribute found on agent result, fallback to str(res).")
+
+        steps = [answer] if answer else []
+        logger.info(f"[DSPyReActReasoner] Think step completed.")
+
+        return ThoughtProcess(reasoning_steps=steps, final_answer=answer)
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "react", "content": thought}
-    
+        logger.info("[DSPyReActReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[DSPyReActReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[DSPyReActReasoner] Decision constructed and returned without schema.")
+        return decision
+
 # ========== DSPy-CoV ==========    
 class DSPyVerifyReasoner(DSPyReasonerBase):
     def __init__(self):
         super().__init__()
         self.solve = Predict(VerifySignature)
+        logger.info("[DSPyVerifyReasoner] Initialized with VerifySignature Predict program.")
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
-        question = self.format_prefix(self.gather_context(ctx)) + observation
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[DSPyVerifyReasoner] Starting think() for observation: {observation[:60]}...")
+
+        context_pack = self.gather_context(ctx)
+        prefix = self.format_prefix(context_pack)
+        question = prefix + observation
+
+        logger.debug(f"[DSPyVerifyReasoner] Full question length: {len(question)} characters.")
+
         res = self.solve(question=question)
-        return f"{res.rationale}\nAnswer: {res.answer}"
+        rationale = getattr(res, "rationale", "")
+        answer = getattr(res, "answer", "")
+
+        logger.debug(f"[DSPyVerifyReasoner] Rationale length: {len(rationale)}. Answer: {answer[:50]}...")
+
+        steps = rationale.split("\n") if rationale else []
+        logger.info(f"[DSPyVerifyReasoner] Think step completed. Answer length: {len(answer)}.")
+
+        return ThoughtProcess(reasoning_steps=steps, final_answer=answer)
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "message", "content": thought.split("Answer:")[-1].strip()}
+        logger.info("[DSPyVerifyReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[DSPyVerifyReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[DSPyVerifyReasoner] Decision constructed and returned without schema.")
+        return decision
 
 # ========== DSPy-Best-of-N Reasoner ==========
 class DSPyBestOfNReasoner(MemoryAwareReasoner):
-    def __init__(
-            self,
-            k=5,
-            threshold=0.0
-    ):
+    def __init__(self, k=5, threshold=0.0):
         super().__init__()
         self.best = None
         self.k = k
         self.threshold = threshold
-        
+        logger.info(f"[DSPyBestOfNReasoner] Initialized with k={k}, threshold={threshold}")
+
     def _init(self):
+        logger.info("[DSPyBestOfNReasoner] Initializing BestOfN strategy...")
+
         base = ChainOfThought(signature=CoTSignature)
-        
+
         def reward_fn(example, pred) -> float:
-            return 1.0 if pred.answer.strip() else 0.0  
-        
+            score = 1.0 if pred.answer.strip() else 0.0
+            logger.debug(f"[DSPyBestOfNReasoner] Reward function score: {score} (Answer present: {bool(pred.answer.strip())})")
+            return score
+
         self.best = BestOfN(
             module=base,
             N=self.k,
             reward_fn=reward_fn,
             threshold=self.threshold
         )
-        
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
-        if self.best is None: self._init()
-        prompt = self.format_prefix(self.gather_context(ctx)) + observation
-        return self.best(question=prompt).answer
+        logger.info("[DSPyBestOfNReasoner] BestOfN module initialized.")
+
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[DSPyBestOfNReasoner] Starting think() for observation: {observation[:60]}...")
+
+        if self.best is None:
+            logger.debug("[DSPyBestOfNReasoner] BestOfN not initialized yet, calling _init()")
+            self._init()
+
+        context_pack = self.gather_context(ctx)
+        prefix = self.format_prefix(context_pack)
+        prompt = prefix + observation
+
+        logger.debug(f"[DSPyBestOfNReasoner] Prompt length: {len(prompt)} characters.")
+
+        res = self.best(question=prompt)
+        answer = getattr(res, "answer", "")
+        steps = [answer] if answer else []
+        logger.debug(f"[DSPyBestOfNReasoner] Selected best answer length: {len(answer)}")
+        logger.info("[DSPyBestOfNReasoner] Think step completed.")
+
+        return ThoughtProcess(reasoning_steps=steps, final_answer=answer)
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "message", "content": thought}
-   
+        logger.info("[DSPyBestOfNReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[DSPyBestOfNReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[DSPyBestOfNReasoner] Decision constructed and returned without schema.")
+        return decision
+
 # ========== DSPy-MultiChainComparison ==========
 class DSPyMultiChainCompareReasoner(DSPyReasonerBase):
     def __init__(self, n_chains=3):
         super().__init__()
-        self.n=n_chains
+        self.n = n_chains
         self.compare: MultiChainComparison | None = None
         self.generator = None
-        
+        logger.info(f"[DSPyMultiChainCompareReasoner] Initialized with n_chains={n_chains}")
+
     def _init(self):
+        logger.info("[DSPyMultiChainCompareReasoner] Initializing generator and comparison modules...")
         self.compare = MultiChainComparison(signature=MultiChainCompareSignature)
         self.generator = ChainOfThought(signature=MultiChainCompareSignature)
-  
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
-        if self.compare is None: 
+        logger.info("[DSPyMultiChainCompareReasoner] Modules initialized.")
+
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[DSPyMultiChainCompareReasoner] Starting think() for observation: {observation[:60]}...")
+
+        if self.compare is None:
+            logger.debug("[DSPyMultiChainCompareReasoner] Modules not initialized yet, calling _init()")
             self._init()
-        prompt = self.format_prefix(self.gather_context(ctx)) + observation
-        completions = [self.generator(question=prompt) for _ in range(self.n)]
+
+        context_pack = self.gather_context(ctx)
+        prefix = self.format_prefix(context_pack)
+        prompt = prefix + observation
+
+        logger.debug(f"[DSPyMultiChainCompareReasoner] Prompt length: {len(prompt)} characters.")
+
+        completions = []
+        for i in range(self.n):
+            res = self.generator(question=prompt)
+            completions.append(res)
+            logger.debug(f"[DSPyMultiChainCompareReasoner] Generated chain {i+1}/{self.n}: "
+                         f"Rationale length: {len(getattr(res, 'rationale', ''))}, Answer: {getattr(res, 'answer', '')[:50]}...")
+
+        logger.info("[DSPyMultiChainCompareReasoner] All chains generated, starting comparison...")
+
         result = self.compare(question=prompt, completions=completions)
-        return result.answer
-    
+        final_answer = getattr(result, "answer", "")
+        logger.debug(f"[DSPyMultiChainCompareReasoner] Selected final answer length: {len(final_answer)}")
+        logger.info("[DSPyMultiChainCompareReasoner] Think step completed.")
+
+        steps = [getattr(c, "rationale", "") for c in completions]
+
+        return ThoughtProcess(reasoning_steps=steps, final_answer=final_answer)
+
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type":"message","content":thought}
+        logger.info("[DSPyMultiChainCompareReasoner] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[DSPyMultiChainCompareReasoner] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[DSPyMultiChainCompareReasoner] Decision constructed and returned without schema.")
+        return decision
 
 # ===================================================================
 # Lang-based reasoners
 # ===================================================================
 class _LCMixin(ReasoningStrategy):
-    """Mixin that lazily initialises its LangChain object using the ctx['llm'] single‑ton.
-
-    Subclasses must implement `_build_chain(llm)` returning a LangChain **runnable**
-    exposing `.invoke()` or `.run()`.
+    """
+    Mixin that lazily initialises its LangChain object using the ctx['llm'] singleton.
+    Subclasses must implement `_build_chain(llm)` returning a LangChain **runnable** exposing `.invoke()` or `.run()`.
     """
 
-    _chain = None  # cached per‑instance
+    _chain = None  # cached per-instance
 
-    def _ensure_chain(
-            self,
-            ctx: Dict[str, Any]
-    ):
+    def _ensure_chain(self, ctx: Dict[str, Any]):
         if self._chain is None:
+            logger.info("[_LCMixin] Chain not initialized, building now...")
             llm: BaseLanguageModel = ctx["llm"]
             self._chain = self._build_chain(llm)
+            logger.info("[_LCMixin] Chain initialized successfully.")
+        else:
+            logger.debug("[_LCMixin] Reusing existing chain.")
         return self._chain
 
-    # ---- ReasoningStrategy API wrappers ---- #
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:  # noqa: D401 – simple
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[_LCMixin] Starting think() for observation: {observation[:60]}...")
+
+        ctx.setdefault("context_snips", [])
+        ctx.setdefault("external", {})
+        ctx.setdefault("last_reflection", None)
+        ctx.setdefault("llm", None)
+
         chain = self._ensure_chain(ctx)
-        ctx_text = "\n".join(ctx.get("context_snips", []))
-        # Build payload dynamically based on prompt variables
+        ctx_text = self._gather_context_text(ctx)
+        logger.debug(f"[_LCMixin] Context snippets joined, total length: {len(ctx_text)} characters.")
+
+        # Determine input variables
         ivars: set[str] = set()
         if hasattr(chain, "prompt") and hasattr(chain.prompt, "input_variables"):
             ivars = set(chain.prompt.input_variables)
+            logger.debug(f"[_LCMixin] Detected chain input variables: {ivars}")
 
         payload: Dict[str, Any] = {}
         if "question" in ivars:
@@ -447,34 +786,93 @@ class _LCMixin(ReasoningStrategy):
         elif "input" in ivars:
             payload["input"] = observation
         elif ivars:
-            payload[next(iter(ivars))] = observation  # fallback first var
+            fallback_var = next(iter(ivars))
+            payload[fallback_var] = observation
+            logger.warning(f"[_LCMixin] Fallback: using '{fallback_var}' as input variable.")
 
         if "context" in ivars:
             payload["context"] = ctx_text
         elif "memory" in ivars:
             payload["memory"] = ctx_text
 
-        # run / invoke handling
+        logger.debug(f"[_LCMixin] Final payload: {payload}")
+
+        # Run or invoke
         if hasattr(chain, "run"):
-            return chain.run(**payload)
-        return chain.invoke(payload)
+            logger.info("[_LCMixin] Using chain.run()")
+            result = chain.run(**payload)
+        else:
+            logger.info("[_LCMixin] Using chain.invoke()")
+            result = chain.invoke(payload)
+
+        content = extract_content(result).strip()
+        logger.debug(f"[_LCMixin] Result content length: {len(content) if content else 0}")
+
+        step_matches = re.findall(r"(Step\s*\d+:[^\n]*)", content)
+        if step_matches:
+            reasoning_steps = [s.strip() for s in step_matches]
+        else:
+            reasoning_steps = [l.strip() for l in content.split("\n") if l.strip()]
+
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=content)
+        logger.info("[_LCMixin] Think step completed.")
+        return tp
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        """Default decide simply returns the thought as answer‑action.
-        Override for specialised agents (ReAct).
-        """
-        return {"type": "answer", "content": thought}
+        logger.info("[_LCMixin] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[_LCMixin] Final answer extracted: {final_text[:60]}...")
 
-    # ---- subclass hook ---- #
-    def _build_chain(
-            self,
-            llm: BaseLanguageModel
-    ):  # noqa: D401 – abstract mixin
-        raise NotImplementedError
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[_LCMixin] Decision constructed and returned without schema.")
+        return decision
+
+    def _build_chain(self, llm: BaseLanguageModel):
+        raise NotImplementedError  # Must be implemented by subclasses
+
+    def _gather_context_text(self, ctx: Dict[str, Any]) -> str:
+        memory_snips: List[str] = ctx.get("context_snips", [])
+        reflections = getattr(self, "last_reflection", [])
+        few_shots = getattr(self, "few_shots", [])[-getattr(self, "_few_shot_window", 5):]
+        external = ctx.get("external", {})
+
+        sections: List[str] = []
+
+        if few_shots:
+            examples_str = "\n".join(few_shots)
+            sections.append(f"### Few-shot examples ###\n{examples_str}")
+
+        if reflections:
+            refl_str = "\n".join(reflections)
+            sections.append(f"### Reflections ###\n{refl_str}")
+
+        if memory_snips:
+            mem_str = "\n".join(memory_snips)
+            sections.append(f"### Memory snippets ###\n{mem_str}")
+
+        if external:
+            external_str = "\n".join(f"{k}: {v}" for k, v in external.items())
+            sections.append(f"### External rules ###\n{external_str}")
+
+        ctx_text = "\n\n".join(sections)
+        logger.debug(f"[_LCMixin] Assembled ctx_text length: {len(ctx_text)} characters")
+        return ctx_text
 
 # ========== CoTReasonerLC ==========
 class CoTReasonerLC(_LCMixin):
@@ -483,84 +881,161 @@ class CoTReasonerLC(_LCMixin):
     def __init__(self, prompt: Optional[PromptTemplate] = None):
         self.prompt = prompt or DEFAULT_COT_PROMPT
         super().__init__()
+        logger.info("[CoTReasonerLC] Initialized with provided or default prompt.")
 
-    def _build_chain(
-            self,
-            llm: BaseLanguageModel
-    ):
-        return self.prompt | llm
+    def _build_chain(self, llm: BaseLanguageModel):
+        logger.info("[CoTReasonerLC] Building LangChain chain (prompt | llm).")
+        chain = self.prompt | llm
+        logger.debug(f"[CoTReasonerLC] Prompt input variables: {getattr(self.prompt, 'input_variables', [])}")
+        return chain
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[CoTReasonerLC] Starting think() for observation: {observation[:60]}...")
+
         chain = self._ensure_chain(ctx)
         payload = {"context": ctx, "question": observation}
+        logger.debug(f"[CoTReasonerLC] Payload keys: {list(payload.keys())}")
 
-        return chain.invoke(payload)
+        result = chain.invoke(payload)
+        content = extract_content(result).strip()
+        logger.debug(f"[CoTReasonerLC] Result length: {len(content) if content else 0}")
+
+        steps = content.split("\n") if content else []
+        logger.info("[CoTReasonerLC] Think step completed.")
+
+        return ThoughtProcess(reasoning_steps=steps, final_answer=content)
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
     ) -> Dict[str, Any]:
-        return {"type": "answer", "content": thought}
+        logger.info("[CoTReasonerLC] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[CoTReasonerLC] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[CoTReasonerLC] Decision constructed and returned without schema.")
+        return decision
 
 # ========== TreeOfThoughtReasonerLC ==========
 class TreeOfThoughtReasonerLC(_LCMixin):
     """Beam/DFS Tree-of-Thought search; impl via ToTChain."""
+
     def __init__(self, k_rounds: int = 5):
         self.k_rounds = k_rounds
         super().__init__()
+        logger.info(f"[TreeOfThoughtReasonerLC] Initialized with k_rounds={k_rounds}")
 
     def _build_chain(self, llm: BaseLanguageModel):
+        logger.info("[TreeOfThoughtReasonerLC] Building chain with default step-by-step prompt.")
         prompt = PromptTemplate.from_template(
-            "You are a helpful reasoning agent. Solve this step by step: {question}"
+            "You are a helpful reasoning agent. "
+            "Solve this step by step: {question}, and finish with 'Final Answer: ...'"
         )
-        return prompt | llm
+        chain = prompt | llm
+        logger.debug(f"[TreeOfThoughtReasonerLC] Prompt input variables: {getattr(prompt, 'input_variables', [])}")
+        return chain
 
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[TreeOfThoughtReasonerLC] Starting think() for observation: {observation[:60]}...")
+
         chain = self._ensure_chain(ctx)
-
         payload = {"question": observation}
+        logger.debug(f"[TreeOfThoughtReasonerLC] Payload: {payload}")
 
-        # Generate k_rounds candidates
         generations = []
-        for _ in range(self.k_rounds):
+
+        for i in range(self.k_rounds):
             if hasattr(chain, "run"):
                 out = chain.run(**payload)
             else:
                 out = chain.invoke(payload)
-            generations.append(extract_content(out).strip())
 
-        # Simple majority vote
-        most_common, count = Counter(generations).most_common(1)[0]
-        print(f"[ToTRebuilt] Candidates: {generations}")
-        print(f"[ToTRebuilt] Selected: {most_common} (votes: {count})")
+            content = extract_content(out).strip()
+            logger.debug(f"[TreeOfThoughtReasonerLC] Chain run output (round {i + 1}): {content[:80]}...")
+            generations.append(content)
 
-        return most_common
+        logger.info(f"[TreeOfThoughtReasonerLC] Generated {len(generations)} candidates.")
+        logger.debug(f"[TreeOfThoughtReasonerLC] All candidates: {generations}")
 
-    def decide(self, thought: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
-        return {"type": "answer", "content": thought}
+        counter = Counter(generations)
+        most_common, count = counter.most_common(1)[0]
+
+        logger.info(f"[TreeOfThoughtReasonerLC] Selected final answer: '{most_common[:60]}...' (votes: {count})")
+
+        final_marker = "Final Answer:"
+        if final_marker in most_common:
+            parts = most_common.split(final_marker)
+            reasoning_text = parts[0].strip()
+            final_answer = parts[1].strip()
+            reasoning_steps = [step.strip() for step in reasoning_text.split("\n") if step.strip()]
+        else:
+            final_answer = most_common
+            reasoning_steps = most_common.split("\n") if most_common else []
+
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=final_answer)
+
+        logger.info("[TreeOfThoughtReasonerLC] Think step completed. Returning ThoughtProcess.")
+        return tp
+
+    def decide(
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[TreeOfThoughtReasonerLC] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[TreeOfThoughtReasonerLC] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[TreeOfThoughtReasonerLC] Decision constructed and returned without schema.")
+        return decision
 
 # ========== ReActReasonerLC ==========
 class ReActReasonerLC(_LCMixin):
     def __init__(self, tools: Optional[List[Any]] = None):
         self.tools = tools or []
         super().__init__()
+        logger.info(f"[ReActReasonerLC] Initialized with {len(self.tools)} tools.")
 
     def _build_chain(self, llm: BaseLanguageModel):
+        logger.info("[ReActReasonerLC] Building ReAct chain with custom prompt and tools.")
+
         react_prompt = PromptTemplate.from_template(
             """
             Answer the following question as best you can. You have access to the following tools:
             Context: {context}
-            
+
             {tools}
-            
+
             Available tool names: {tool_names}
             Use the following format:
-            
+
             Question: {input}
             Thought: you should always think about what to do
             Action: the action to take, should be one of [{tool_names}]
@@ -569,7 +1044,7 @@ class ReActReasonerLC(_LCMixin):
             ... (this Thought/Action/Action Input/Observation can repeat N times)
             Thought: I now know the final answer
             Final Answer: the final answer to the original question
-            
+
             {agent_scratchpad}
             """
         )
@@ -579,23 +1054,40 @@ class ReActReasonerLC(_LCMixin):
             tools=self.tools,
             prompt=react_prompt
         )
-        return AgentExecutor(agent=agent, tools=self.tools, verbose=False)
+        logger.info("[ReActReasonerLC] ReAct agent created.")
 
-    def think(
-            self,
-            observation: str,
-            ctx: Dict[str, Any]
-    ) -> str:  # type: ignore[override]
-        return observation
+        executor = AgentExecutor(agent=agent, tools=self.tools, verbose=False)
+        logger.info("[ReActReasonerLC] AgentExecutor initialized.")
+        return executor
+
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[ReActReasonerLC] think() received observation: {observation[:60]}...")
+        # Here we simply return the raw observation; actual thinking handled in decide.
+        return ThoughtProcess(reasoning_steps=[], final_answer=observation)
 
     def decide(
-            self,
-            thought: str,
-            ctx: Dict[str, Any]
-    ) -> Dict[str, Any]:  # type: ignore[override]
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[ReActReasonerLC] Starting decide()")
+
         executor: AgentExecutor = self._ensure_chain(ctx)
         context_txt = "\n".join(ctx.get("context_snips", []))
-        return executor.invoke({"input": thought or "", "context": context_txt})
+        logger.debug(f"[ReActReasonerLC] Context snippet length: {len(context_txt)}")
+
+        payload = {
+            "input": thought.final_answer or "",
+            "context": context_txt
+        }
+        logger.debug(f"[ReActReasonerLC] Payload: {payload}")
+
+        result = executor.invoke(payload)
+        logger.info("[ReActReasonerLC] AgentExecutor invocation completed.")
+        logger.debug(f"[ReActReasonerLC] Result: {result}")
+
+        return {"type": "react", "content": result}
 
 # ========== VerifyReasonerLC ==========
 class VerifyReasonerLC(_LCMixin):
@@ -607,33 +1099,83 @@ class VerifyReasonerLC(_LCMixin):
     def __init__(self, n_attempts: int = 3):
         self.n_attempts = n_attempts
         super().__init__()
+        logger.info(f"[VerifyReasonerLC] Initialized with n_attempts={n_attempts}")
 
     def _build_chain(self, llm: BaseLanguageModel):
+        logger.info("[VerifyReasonerLC] Building chain with verify prompt.")
         verify_prompt = PromptTemplate.from_template(
-            "Solve step by step and verify each step carefully before final answer:\n\nQuestion: {question}\nAnswer:"
+            "Solve step by step and verify each step carefully before final answer. End your answer with 'Final Answer: ...'.\n\nQuestion: {question}\nAnswer:"
         )
-        return verify_prompt | llm
+        chain = verify_prompt | llm
+        logger.debug(f"[VerifyReasonerLC] Prompt input variables: {getattr(verify_prompt, 'input_variables', [])}")
+        return chain
 
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[VerifyReasonerLC] Starting think() for observation: {observation[:60]}...")
+
         chain = self._ensure_chain(ctx)
         payload = {"question": observation}
+        logger.debug(f"[VerifyReasonerLC] Payload: {payload}")
 
         candidates = []
-        for _ in range(self.n_attempts):
+
+        for i in range(self.n_attempts):
             out = chain.invoke(payload)
             if hasattr(out, "content"):
-                candidates.append(extract_content(out).strip())
+                content = extract_content(out).strip()
             else:
-                candidates.append(out.strip())
+                content = str(out).strip()
 
-        most_common, count = Counter(candidates).most_common(1)[0]
-        print(f"[VerifyLC] Candidates: {candidates}")
-        print(f"[VerifyLC] Selected: {most_common} (votes: {count})")
+            candidates.append(content)
+            logger.debug(f"[VerifyReasonerLC] Attempt {i+1}: Candidate length: {len(content)}")
 
-        return most_common
+        counter = Counter(candidates)
+        most_common, count = counter.most_common(1)[0]
 
-    def decide(self, thought: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
-        return {"type": "answer", "content": thought}
+        logger.info(f"[VerifyReasonerLC] Generated {len(candidates)} candidates.")
+        logger.debug(f"[VerifyReasonerLC] All candidates: {candidates}")
+        logger.info(f"[VerifyReasonerLC] Selected final answer: '{most_common[:60]}...' (votes: {count})")
+
+        # Strict parsing using 'Final Answer:'
+        final_marker = "Final Answer:"
+        if final_marker in most_common:
+            parts = most_common.split(final_marker)
+            reasoning_text = parts[0].strip()
+            final_answer = parts[1].strip()
+            reasoning_steps = [step.strip() for step in reasoning_text.split("\n") if step.strip()]
+        else:
+            final_answer = most_common
+            reasoning_steps = most_common.split("\n") if most_common else []
+
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=final_answer)
+
+        logger.info("[VerifyReasonerLC] Think step completed. Returning ThoughtProcess.")
+        return tp
+
+    def decide(
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[VerifyReasonerLC] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[VerifyReasonerLC] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[VerifyReasonerLC] Decision constructed and returned without schema.")
+        return decision
 
 # ========== SelfConsistencyReasonerLC ==========
 class SelfConsistencyReasonerLC(_LCMixin):
@@ -641,73 +1183,177 @@ class SelfConsistencyReasonerLC(_LCMixin):
         self.n_generations = n_generations
         self.prompt = prompt or DEFAULT_COT_PROMPT
         super().__init__()
+        logger.info(f"[SelfConsistencyReasonerLC] Initialized with n_generations={n_generations}")
 
     def _build_chain(self, llm: BaseLanguageModel):
-        return self.prompt | llm
+        logger.info("[SelfConsistencyReasonerLC] Building chain with provided or default CoT prompt.")
+        chain = self.prompt | llm
+        logger.debug(f"[SelfConsistencyReasonerLC] Prompt input variables: {getattr(self.prompt, 'input_variables', [])}")
+        return chain
 
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[SelfConsistencyReasonerLC] Starting think() for observation: {observation[:60]}...")
+
         chain = self._ensure_chain(ctx)
 
         context_txt = "\n".join(ctx.get("context_snips", []))
         payload = {"question": observation, "context": context_txt}
+        logger.debug(f"[SelfConsistencyReasonerLC] Payload: {payload}")
 
         generations = []
-        for _ in range(self.n_generations):
+
+        for i in range(self.n_generations):
             out = chain.invoke(payload)
             if hasattr(out, "content"):
-                generations.append(extract_content(out).strip())
+                content = extract_content(out).strip()
             else:
-                generations.append(out.strip())
+                content = str(out).strip()
 
-        most_common, count = Counter(generations).most_common(1)[0]
-        print(f"[SelfConsistencyLC] Candidates: {generations}")
-        print(f"[SelfConsistencyLC] Selected: {most_common} (votes: {count})")
+            generations.append(content)
+            logger.debug(f"[SelfConsistencyReasonerLC] Generation {i+1}: Output length: {len(content)}")
 
-        return most_common
+        counter = Counter(generations)
+        most_common, count = counter.most_common(1)[0]
 
-    def decide(self, thought: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
-        return {"type": "answer", "content": thought}
+        logger.info(f"[SelfConsistencyReasonerLC] Generated {len(generations)} candidates.")
+        logger.debug(f"[SelfConsistencyReasonerLC] All candidates: {generations}")
+        logger.info(f"[SelfConsistencyReasonerLC] Selected final answer: '{most_common[:60]}...' (votes: {count})")
+
+        # Strict parsing using 'Final Answer:'
+        final_marker = "Final Answer:"
+        if final_marker in most_common:
+            parts = most_common.split(final_marker)
+            reasoning_text = parts[0].strip()
+            final_answer = parts[1].strip()
+            reasoning_steps = [step.strip() for step in reasoning_text.split("\n") if step.strip()]
+        else:
+            final_answer = most_common
+            reasoning_steps = most_common.split("\n") if most_common else []
+
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=final_answer)
+
+        logger.info("[SelfConsistencyReasonerLC] Think step completed. Returning ThoughtProcess.")
+        return tp
+
+    def decide(
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[SelfConsistencyReasonerLC] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[SelfConsistencyReasonerLC] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[SelfConsistencyReasonerLC] Decision constructed and returned without schema.")
+        return decision
 
 # ========== MultiPromptCompareReasonerLC ==========
 class MultiPromptCompareReasonerLC(_LCMixin):
-    def __init__(self, prompt_paths: List[Path]=None):
+    def __init__(self, prompt_paths: List[Path] = None):
         self.prompt_paths = prompt_paths or PROMPTS_PATHS
         super().__init__()
+        logger.info(f"[MultiPromptCompareReasonerLC] Initialized with {len(self.prompt_paths)} prompt paths.")
 
     def _build_chain(self, llm: BaseLanguageModel):
+        logger.info("[MultiPromptCompareReasonerLC] Building MultiPromptChain from prompt files.")
+
         prompt_infos = []
         for p in self.prompt_paths:
-            prompt_infos.append(
-                {
-                    "name": p.stem,
-                    "description": f"Reasoning prompt from {p.name}",
-                    "prompt_template": p.read_text(),
-                }
-            )
-        return MultiPromptChain.from_prompts(llm=llm, prompt_infos=prompt_infos)
+            text = p.read_text()
+            prompt_info = {
+                "name": p.stem,
+                "description": f"Reasoning prompt from {p.name}",
+                "prompt_template": text,
+            }
+            prompt_infos.append(prompt_info)
+            logger.debug(f"[MultiPromptCompareReasonerLC] Loaded prompt: {p.name}, length: {len(text)}")
 
-    def think(self, observation: str, ctx: Dict[str, Any]) -> str:
+        chain = MultiPromptChain.from_prompts(llm=llm, prompt_infos=prompt_infos)
+        logger.info("[MultiPromptCompareReasonerLC] MultiPromptChain constructed successfully.")
+        return chain
+
+    def think(self, observation: str, ctx: Dict[str, Any]) -> ThoughtProcess:
+        logger.info(f"[MultiPromptCompareReasonerLC] Starting think() for observation: {observation[:60]}...")
+
         chain = self._ensure_chain(ctx)
-
         payload = {"input": observation}
+        logger.debug(f"[MultiPromptCompareReasonerLC] Payload: {payload}")
 
-        return chain.invoke(payload)
+        out = chain.invoke(payload)
+        if hasattr(out, "content"):
+            content = extract_content(out).strip()
+        else:
+            content = str(out).strip()
 
-    def decide(self, thought: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
-        return {"type": "answer", "content": thought}
+        logger.debug(f"[MultiPromptCompareReasonerLC] Raw result content length: {len(content)}")
+        logger.info("[MultiPromptCompareReasonerLC] Raw LLM output processed.")
+
+        # Strict parsing using 'Final Answer:'
+        final_marker = "Final Answer:"
+        if final_marker in content:
+            parts = content.split(final_marker)
+            reasoning_text = parts[0].strip()
+            final_answer = parts[1].strip()
+            reasoning_steps = [step.strip() for step in reasoning_text.split("\n") if step.strip()]
+        else:
+            final_answer = content
+            reasoning_steps = content.split("\n") if content else []
+
+        tp = ThoughtProcess(reasoning_steps=reasoning_steps, final_answer=final_answer)
+
+        logger.info("[MultiPromptCompareReasonerLC] Think step completed. Returning ThoughtProcess.")
+        return tp
+
+    def decide(
+        self,
+        thought: ThoughtProcess,
+        ctx: Dict[str, Any],
+        schema: Optional[Type[BaseModel]] = None
+    ) -> Dict[str, Any]:
+        logger.info("[MultiPromptCompareReasonerLC] Starting decide()")
+        final_text = thought.final_answer.strip()
+        logger.debug(f"[MultiPromptCompareReasonerLC] Final answer extracted: {final_text[:60]}...")
+
+        if schema:
+            decision = thought_convertion(
+                schema=schema,
+                ctx=ctx,
+                final_text=final_text
+            )
+            return decision
+
+        decision = {
+            "type": "message",
+            "content": final_text
+        }
+        logger.info("[MultiPromptCompareReasonerLC] Decision constructed and returned without schema.")
+        return decision
 
 # ========== Factory – create by strategy name  ==========
 REASONER_FACTORY: Dict[str, type[ReasoningStrategy]] = {
     "cot": CoTReasoner,
     "tot": ToTReasoner,
     "dspy_cot": DSPyCoTReasoner if _DSPY_AVAILABLE else None,
-    "dspy_react": DSPyReActReasoner if _DSPY_AVAILABLE else None,
+    #"dspy_react": DSPyReActReasoner if _DSPY_AVAILABLE else None,
     "dspy_verify": DSPyVerifyReasoner if _DSPY_AVAILABLE else None,
     "dspy_bon": DSPyBestOfNReasoner if _DSPY_AVAILABLE else None,
     "dspy_mcc": DSPyMultiChainCompareReasoner if _DSPY_AVAILABLE else None,
     "cotLC": CoTReasonerLC,
     "totLC": TreeOfThoughtReasonerLC,
-    "reactLC": ReActReasonerLC,
+    #"reactLC": ReActReasonerLC,
     "verifyLC": VerifyReasonerLC,
     "self_consistencyLC": SelfConsistencyReasonerLC,
     "multi_promptLC": MultiPromptCompareReasonerLC,
@@ -715,17 +1361,23 @@ REASONER_FACTORY: Dict[str, type[ReasoningStrategy]] = {
 
 def build_reasoner(name: str, **kwargs) -> _LCMixin:
     """Factory used by meta_strategy_controller."""
+    logger.info(f"[build_reasoner] Requested reasoner: '{name}' with kwargs: {kwargs}")
     if name not in REASONER_FACTORY:
+        logger.error(f"[build_reasoner] Unsupported reasoner '{name}'")
         raise ValueError(f"Unsupported reasoner '{name}'")
 
     cls = REASONER_FACTORY[name]
+    logger.debug(f"Resolved reasoner class: {cls}")
+
     from inspect import signature
     accepted = {
         p.name
         for p in signature(cls.__init__).parameters.values()
         if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) and p.name != "self"
     }
+    logger.debug(f"[build_reasoner] Accepted init parameters for '{name}': {accepted}")
     filtered = {k: v for k, v in kwargs.items() if k in accepted}
+    logger.info(f"[build_reasoner] Reasoner '{name}' instance created successfully.")
 
     return cls(**filtered) # type: ignore
 

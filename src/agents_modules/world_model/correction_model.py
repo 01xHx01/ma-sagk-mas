@@ -17,6 +17,12 @@ from .adapter import CognitionReflection
 from src.agents_modules.memory.memory_item import MemoryItem
 
 # ===================================================================
+#                             ENVIRONMENT & INITIALIZATION
+# ===================================================================
+import logging
+logger = logging.getLogger(__name__)
+
+# ===================================================================
 #                             CLASS: CorrectionModel
 # ===================================================================
 class CorrectionModel:
@@ -34,19 +40,18 @@ class CorrectionModel:
             feedback_data: MemoryItem,
             cognition_reflection: dict = None,
     ) -> None:
-        print(f"Applying correction for action {failed_action} with feedback {feedback_data}")
+        logger.info(f"[CorrectionModel.apply_feedback] Applying correction for action '{failed_action}' with feedback.")
 
         if not cognition_reflection:
-            print("[CorrectionModel] No cognition_reflection provided, skipping correction.")
+            logger.warning("[CorrectionModel.apply_feedback] No cognition_reflection provided, skipping correction.")
             return
 
         try:
             parsed = CognitionReflection(**cognition_reflection)
         except ValidationError as e:
-            print(f"[CorrectionModel] Invalid cognition_reflection format: {e}")
+            logger.error(f"[CorrectionModel.apply_feedback] Invalid cognition_reflection format: {e}")
             return
 
-        # ---------- Corrected TransitionModel ----------
         source_state = parsed.meta.source_state
         target_state = parsed.meta.target_state
         adjust_type = parsed.adjust_transition.adjust_type
@@ -55,11 +60,10 @@ class CorrectionModel:
         from .state_model import StateSchema
         if isinstance(source_state, dict):
             source_state = StateSchema.model_validate(source_state)
-
         if isinstance(target_state, dict):
             target_state = StateSchema.model_validate(target_state)
 
-        print(f"🔁 [CorrectionModel] Adjusting transition: type={adjust_type}, value={value}")
+        logger.info(f"[CorrectionModel.apply_feedback] Adjusting transition: type={adjust_type}, value={value}")
 
         if adjust_type == "probability":
             self.transition_model.update_edge_probability(source_state, target_state, value)
@@ -68,7 +72,6 @@ class CorrectionModel:
         elif adjust_type == "disable":
             self.transition_model.disable_edge(source_state, target_state)
 
-        # ---------- Event Bus Notification ----------
         adjust_item = MemoryItem(
             agent_id=feedback_data.agent_id,
             task_id=feedback_data.task_id or "unknown",
@@ -82,7 +85,9 @@ class CorrectionModel:
                 "reflection": cognition_reflection
             }
         )
+
         if self.event_bus:
+            logger.debug("[CorrectionModel.apply_feedback] Firing feedback_correction event.")
             self.event_bus.fire("feedback_correction", adjust_item)
 
 # ===================================================================
@@ -92,4 +97,4 @@ class CorrectionModelTemplate:
     @staticmethod
     def apply_feedback(failed_action: str, feedback_data: dict) -> None:
         """Apply feedback to adjust internal transition patterns."""
-        print(f"Applying correction for action {failed_action} with feedback {feedback_data}")
+        logger.info(f"[CorrectionModelTemplate.apply_feedback] Applying correction for action '{failed_action}' with feedback.")

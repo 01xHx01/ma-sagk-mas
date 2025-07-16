@@ -403,7 +403,9 @@ DEFAULT_COT_PROMPT = PromptTemplate.from_template(
     {context}
 
     Question: {question}
-    Let's think step by step."""
+    Let's think step by step, and finish with 'Final Answer: ...'.
+    
+    """
 )
 
 PROMPTS_PATHS = [

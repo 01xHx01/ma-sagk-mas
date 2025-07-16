@@ -5,7 +5,12 @@ template: |
   Label 1: {label1}
   Label 2: {label2}
 
-  Answer **YES** if they describe the same scenario, otherwise **NO**.
+  Answer **YES** if they describe the same scenario, otherwise **NO**. 
+  Please answer strictly according to the following JSON format, 
+  and do not output additional description information
+  {{
+    "answer": "YES"
+  }}
   {format_instructions}
 
 metadata:

@@ -12,6 +12,12 @@ from pydantic import BaseModel, Field
 from enum import Enum
 
 # ===================================================================
+#                   Environment & default constants
+# ===================================================================
+import logging
+logger = logging.getLogger(__name__)
+
+# ===================================================================
 #                              UTILS & TYPES
 # ===================================================================
 class MsgRole(str, Enum):
@@ -24,7 +30,7 @@ class MsgRole(str, Enum):
 # ===================================================================
 class MemoryItem(BaseModel):
     """
-    Unified memory structure for STM, LTM, reflection and action history.
+    Unified memory structure for STM, LTM, reflection, and action history.
     Designed for industrial automation agent scenarios.
     """
 
@@ -166,36 +172,40 @@ class MemoryItem(BaseModel):
     #                       Scoring
     # ------------------------------------------------------------------ #
     def update_item_scores(self):
+        logger.debug("[MemoryItem] Updating scores for item: %s", self.content[:50] + ("..." if len(self.content) > 50 else ""))
         self.quality_score = self.compute_quality_score()
         self.value_score = self.compute_value_score()
         self.relevance_score = self.compute_relevance_score()
         self.forget_score = self.compute_forget_score()
         self.retain_score = self.compute_retain_score()
+        logger.debug(
+            "[MemoryItem] Scores updated — quality: %.3f, value: %.3f, relevance: %.3f, forget: %.3f, retain: %.3f",
+            self.quality_score, self.value_score, self.relevance_score, self.forget_score, self.retain_score
+        )
+
 
     def compute_forget_score(self) -> float:
-        """
-        Forget score combining realistic time decay, redundancy, scarcity, and access frequency.
-        """
         lambda1, lambda2, lambda3, lambda4 = self.lambdas
 
-        age_days = (time.time() - self.ts) / 86400.0  # age in days
+        age_days = (time.time() - self.ts) / 86400.0
         freq = self.access + 1
         redundancy = self.meta.get("redundancy", 0.0)
         scarcity = self.meta.get("scarcity", 1.0)
         value = self.value_score
 
-        # Ebbinghaus-inspired exponential decay term
         decay_term = lambda1 * (1 - math.exp(-0.2 * age_days))
         freq_term = lambda2 / (freq * value + 0.1)
         redundancy_term = lambda3 * redundancy
         scarcity_term = lambda4 * (1 - scarcity)
 
-        return decay_term + freq_term + redundancy_term + scarcity_term
+        score = decay_term + freq_term + redundancy_term + scarcity_term
+        logger.debug(
+            "[MemoryItem] Forget score computed — decay: %.3f, freq: %.3f, redundancy: %.3f, scarcity: %.3f, total: %.3f",
+            decay_term, freq_term, redundancy_term, scarcity_term, score
+        )
+        return score
 
     def compute_retain_score(self, relevance: float = 1.0) -> float:
-        """
-        Retain score combining relevance, scarcity, transferability, and importance.
-        """
         mu1, mu2, mu3, mu4 = self.mus
 
         scarcity = self.meta.get("scarcity", 1.0)
@@ -203,48 +213,71 @@ class MemoryItem(BaseModel):
         value = self.value_score
         importance = self.meta.get("importance", 0.5)
 
-        return mu1 * relevance + mu2 * scarcity + mu3 * transfer + mu4 * (value + importance) / 2
+        score = mu1 * relevance + mu2 * scarcity + mu3 * transfer + mu4 * (value + importance) / 2
+        logger.debug(
+            "[MemoryItem] Retain score computed — relevance: %.3f, scarcity: %.3f, transfer: %.3f, value/importance: %.3f, total: %.3f",
+            relevance, scarcity, transfer, (value + importance) / 2, score
+        )
+        return score
 
     def compute_quality_score(self) -> float:
         content_length = len(self.content.strip())
         entity_count = len(self.meta.get("entities", []))
         completeness_bonus = 1.0 if "intent" in self.meta else 0.5
+
         score = 0.3 * min(1.0, content_length / 80.0) \
               + 0.3 * min(1.0, entity_count / 3.0) \
               + 0.4 * completeness_bonus
-        return round(min(score, 1.0), 3)
+
+        score = round(min(score, 1.0), 3)
+        logger.debug(
+            "[MemoryItem] Quality score computed — content_len: %d, entity_count: %d, completeness: %.1f, total: %.3f",
+            content_length, entity_count, completeness_bonus, score
+        )
+        return score
 
     def compute_value_score(self) -> float:
         if "importance" in self.meta:
-            return float(self.meta["importance"])
-        if self.type in ["tool_call", "feedback", "error"]:
-            return 0.9
-        if "milestone" in self.content.lower():
-            return 0.8
-        return 0.5
+            score = float(self.meta["importance"])
+        elif self.type in ["tool_call", "feedback", "error"]:
+            score = 0.9
+        elif "milestone" in self.content.lower():
+            score = 0.8
+        else:
+            score = 0.5
+        logger.debug("[MemoryItem] Value score computed — type: %s, score: %.3f", self.type, score)
+        return score
 
     def compute_relevance_score(self) -> float:
         if "relevance" in self.meta:
-            return float(self.meta["relevance"])
-        if self.meta.get("task_id") == self.task_id:
-            return 0.9
-        if "intent" in self.meta:
-            return 0.8
-        return 0.5
+            score = float(self.meta["relevance"])
+        elif self.meta.get("task_id") == self.task_id:
+            score = 0.9
+        elif "intent" in self.meta:
+            score = 0.8
+        else:
+            score = 0.5
+        logger.debug("[MemoryItem] Relevance score computed — score: %.3f", score)
+        return score
 
     def to_summary_line(self) -> str:
         ts_str = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(self.ts))
-        return f"[{self.type}] ({self.agent_id} @ {ts_str}): {self.content}"
+        summary = f"[{self.type}] ({self.agent_id} @ {ts_str}): {self.content}"
+        logger.debug("[MemoryItem] Summary line generated: %s", summary)
+        return summary
 
     # ------------------------------------------------------------------ #
     #                       Serialization
     # ------------------------------------------------------------------ #
     def to_json(self) -> Dict[str, Any]:
-        return self.model_dump()
+        data = self.model_dump()
+        logger.debug("[MemoryItem] Serialized to JSON.")
+        return data
 
     # ------------------------------------------------------------------ #
     #                       Utility Methods / Static Helpers
     # ------------------------------------------------------------------ #
     @staticmethod
     def from_json(data: Dict[str, Any]) -> "MemoryItem":
+        logger.debug("[MemoryItem] Deserialized from JSON.")
         return MemoryItem(**data)

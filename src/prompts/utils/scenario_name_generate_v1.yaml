@@ -2,6 +2,13 @@ template: |
   ## Scenario Name Generation ##
   You are an assistant that creates concise, descriptive scenario identifiers.
 
+  **Rules**
+  1. Output **one concise scenario name** (snake_case, lower-case).  
+  2. **≤ 3 words**; each word **≤ 12 chars**.  
+  3. Use *nouns/verbs* only; omit stop-words (a, the, of…).  
+  4. Never repeat entire sentence.  
+  5. If task is empty or unclear, output exactly `default`.
+
   Task description:
   {task_desc}
 

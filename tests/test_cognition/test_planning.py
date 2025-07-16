@@ -11,133 +11,111 @@
 # ===================================================================
 
 # ========== Standard Library ==========
-import pytest
+from typing import Dict, List
+
+# ========== Third-Party Packages ==========
+from langchain_openai import ChatOpenAI
 
 # ========== Internal Application Modules ==========
 from src.agents_modules.cognition.planning  import (
-    LeastToMostPlanner,
-    FewShotPlanner,
-    CoTDecompPlanner,
-    FastMinimalPlanner,
-    BasePlanner,
+    build_planner,
 )
+from utils.deepseek_llm import DeepSeekLLM
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
+from logs.logging_config import setup_logging
+setup_logging()
+
+default_context = {
+    "memory_context": {"facts": ["System is in idle mode", "Battery level sufficient"]},
+    "predicted_states": {"next_state": "ready"},
+    "plan_constraints": {"priority": "high", "deadline": "2025-07-30"},
+}
+
+available_steps = ["analyze_data", "generate_report", "send_notification", "update_dashboard"]
+llm = DeepSeekLLM()
 
 # ===================================================================
 #                             UTILS & TYPES
 # ===================================================================
-class MockLLM:
-    def invoke(self, prompt):
-        class Response:
-            content = """
-            {
-              "subtasks": [
-                {
-                  "description": "Analyze input data",
-                  "estimated_steps": 2,
-                  "dependencies": [],
-                  "step": "analyze",
-                  "params": {"method": "statistical"}
-                },
-                {
-                  "description": "Generate report",
-                  "estimated_steps": 1,
-                  "dependencies": ["Analyze input data"],
-                  "step": "report",
-                  "params": {"format": "PDF"}
-                }
-              ]
-            }
-            """
-        return Response()
+def assert_subtasks_structure(subtasks: List[Dict], planner_name: str):
+    assert isinstance(subtasks, list), f"[{planner_name}] Subtasks not a list"
+    for t in subtasks:
+        assert "description" in t, f"[{planner_name}] Missing 'description'"
+        assert "step" in t, f"[{planner_name}] Missing 'step'"
+        assert "estimated_steps" in t, f"[{planner_name}] Missing 'estimated_steps'"
+        assert isinstance(t["dependencies"], list), f"[{planner_name}] Dependencies should be list"
+        print(f"✅ [{planner_name}] Subtask: {t['description']} | Step: {t['step']} | Est Steps: {t['estimated_steps']}")
 
-@pytest.fixture
-def simple_context():
-    return {"scenario": "test"}
+def test_least_to_most():
+    goal = "Generate a weekly business KPI dashboard"
+    planner = build_planner("least_to_most")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    assert_subtasks_structure(subtasks, "least_to_most")
 
-@pytest.fixture
-def available_steps():
-    return ["analyze", "report"]
+def test_few_shot():
+    goal = "Analyze customer feedback and create improvement report"
+    planner = build_planner("few_shot")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    assert_subtasks_structure(subtasks, "few_shot")
 
-# ===================================================================
-#                             METHOD
-# ===================================================================
+def test_cot_decomp():
+    goal = "Perform system health check and notify admins"
+    planner = build_planner("cot_decomp")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    assert_subtasks_structure(subtasks, "cot_decomp")
 
-# ===================================================================
-#                             CLASS: ClassName
-# ===================================================================
+def test_fast_minimal():
+    goal = "Quickly push a system status update"
+    planner = build_planner("fast_minimal")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    assert_subtasks_structure(subtasks, "fast_minimal")
 
-# ------------------------------------------------------------------ #
-#                       Constructor
-# ------------------------------------------------------------------ #
+def test_got():
+    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    goal = "Handle incident response including containment, eradication, recovery, and lessons learned report"
+    planner = build_planner("got")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    for t in subtasks:
+        print(f"Subtask: {t['description']}, Dependencies: {t['dependencies']}")
+    assert_subtasks_structure(subtasks, "got")
 
-# ------------------------------------------------------------------ #
-#                       Public API Methods
-# ------------------------------------------------------------------ #
+    has_dependency = any(len(t["dependencies"]) > 0 for t in subtasks)
+    assert has_dependency, "[got] Expected at least one subtask with dependency"
 
-# ------------------------------------------------------------------ #
-#                       Internal Methods
-# ------------------------------------------------------------------ #
+    print(f"✅ [got] Test passed — Found subtask(s) with dependencies")
 
-# ---------- ... ----------
+def test_self_refine():
+    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    goal = "Draft new marketing campaign strategy"
+    planner = build_planner("self_refine")
+    subtasks = planner.decompose(goal, default_context, llm, available_steps)
+    assert_subtasks_structure(subtasks, "self_refine")
 
-# ~~~~~~ ... ~~~~~~
-
-# >>>>>> ... <<<<<<
-
-# ------------------------------------------------------------------ #
-#                       Utility Methods / Static Helpers
-# ------------------------------------------------------------------ #
+def test_constraint():
+    goal = "Perform data backup with strict compliance checks"
+    planner = build_planner("constraint")
+    context_with_constraints = {
+        **default_context,
+        "plan_constraints": {"priority": "urgent", "compliance_check": True}
+    }
+    subtasks = planner.decompose(goal, context_with_constraints, llm, available_steps)
+    assert_subtasks_structure(subtasks, "constraint")
 
 # ===================================================================
 #                             MAIN
 # ===================================================================
-def test_least_to_most_planner(simple_context, available_steps):
-    planner = LeastToMostPlanner()
-    llm = MockLLM()
-    goal = "Perform data analysis and generate report"
+def run_all():
+    #test_least_to_most()
+    #test_few_shot()
+    #test_cot_decomp()
+    #test_fast_minimal()
+    test_got()
+    #test_self_refine()
+    #test_constraint()
+    print("\n🎉 All planners tested successfully.")
 
-    subtasks = planner.decompose(goal, simple_context, llm, available_steps)
-    assert isinstance(subtasks, list)
-    for sub in subtasks:
-        assert sub["step"] in available_steps
-        assert "description" in sub
-        assert "params" in sub
-
-def test_few_shot_planner(simple_context, available_steps):
-    planner = FewShotPlanner()
-    llm = MockLLM()
-    goal = "Write a research paper"
-
-    subtasks = planner.decompose(goal, simple_context, llm, available_steps)
-    assert isinstance(subtasks, list)
-    for sub in subtasks:
-        assert "description" in sub
-
-def test_cot_decomp_planner(simple_context, available_steps):
-    planner = CoTDecompPlanner()
-    llm = MockLLM()
-    goal = "Plan a product launch event"
-
-    subtasks = planner.decompose(goal, simple_context, llm, available_steps)
-    assert isinstance(subtasks, list)
-    for sub in subtasks:
-        assert "description" in sub
-        assert sub["params"]["explanation"]
-
-def test_fast_minimal_planner(simple_context, available_steps):
-    planner = FastMinimalPlanner()
-    llm = MockLLM()
-    goal = "Quickly evaluate the market"
-
-    subtasks = planner.decompose(goal, simple_context, llm, available_steps)
-    assert len(subtasks) == 1
-    assert subtasks[0]["description"] == goal
-
-def test_base_planner_not_implemented():
-    planner = BasePlanner()
-    with pytest.raises(NotImplementedError):
-        planner.decompose("Test", {}, None, [])
+if __name__ == "__main__":
+    run_all()

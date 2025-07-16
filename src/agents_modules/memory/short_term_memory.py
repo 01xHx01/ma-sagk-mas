@@ -31,7 +31,6 @@ from config import (
     SHORT_TERM_MEMORY_DEFAULT_CFG,
     MEMORY_GATE_DEFAULT_CFG,
     ENV,
-    LOG_DIR,
 )
 
 # ===================================================================
@@ -87,31 +86,31 @@ class ShortTermMemory:
         if self.use_vectors:
             if embedding is not None:
                 self.embedding_model = embedding
-                logger.info("Using externally provided embedding model for STM.")
+                logger.info("[STM] Using externally provided embedding model for STM.")
             else:
                 self.embed_model = SHORT_TERM_MEMORY_DEFAULT_CFG["vector_model"]
                 self.sent_model = SentenceTransformer(self.embed_model)
                 self.embedding_model = HuggingFaceEmbeddings(model_name=self.embed_model)
                 self.embedding_model._client = self.sent_model
-                logger.info(f"Initialized default embedding model: {self.embed_model}")
+                logger.info(f"[STM] Initialized default embedding model: {self.embed_model}")
 
             self.index = self._init_index()
-            logger.info(f"Vector index initialized with model: {getattr(self, 'embed_model', 'external')}")
+            logger.info(f"[STM] Vector index initialized with model: {getattr(self, 'embed_model', 'external')}")
         else:
             self.index = None
-            logger.info("Vector index not used.")
+            logger.info("[STM] Vector index not used.")
 
         # ~~~~~~ MAS Reflection Pool ~~~~~~
         self.internal_reflections: List[MemoryItem] = []
         logger.info(
-            f"ShortTermMemory initialized with prefix={self.prefix}, ttl={self.ttl}, use_vectors={self.use_vectors}")
+            f"[STM] ShortTermMemory initialized with prefix={self.prefix}, ttl={self.ttl}, use_vectors={self.use_vectors}")
 
         # ~~~~~~ Thread control ~~~~~~
         self.running = True
         self.background_interval = SHORT_TERM_MEMORY_DEFAULT_CFG["background_interval"]
         self.thread = threading.Thread(target=self._reflection_loop, daemon=True)
         self.thread.start()
-        logger.info("✅ STM initialization completed, background thread started")
+        logger.info("[STM] STM initialization completed, background thread started")
 
     # ------------------------------------------------------------------ #
     #                       Add Memory(Input: MemoryItem)
@@ -119,7 +118,6 @@ class ShortTermMemory:
     def add(self,
             item: MemoryItem,
             ) -> int:
-        """Add new memory item to STM"""
         item.lambdas = self.lambdas
         item.mus = self.mus
 
@@ -130,18 +128,18 @@ class ShortTermMemory:
 
         if self.use_vectors and self.index is not None:
             self.index.add_texts([item.content], metadatas=[item.meta])
-        logger.info(f"Added new memory item: id={idx}, task_id={item.task_id}, type={item.type}")
+            logger.debug("[STM] Added to vector index: id=%d", idx)
+
+        logger.info("[STM] Added new memory item: id=%d, task_id=%s, type=%s, preview=%s", idx, item.task_id, item.type,
+                    item.content[:50])
         return idx
 
     def add_reflection(
             self,
             reflection: MemoryItem
     ):
-        """
-        Agent writes immediate reflections, which are only saved in internal_reflections
-        """
         self.internal_reflections.append(reflection)
-        logger.info(f"✅ Written in internal_reflection: {reflection.content[:50]}...")
+        logger.info("[STM] Added internal reflection: preview=%s", reflection.content[:50])
 
     def _next_id(self) -> int:
         """Increment and return the new memory ID"""
@@ -160,7 +158,7 @@ class ShortTermMemory:
         if not (self.use_vectors and self.index):
             return []
         docs_and_scores = self.index.similarity_search_with_score(query, k=k)
-        logger.info(f"Performed vector query: query='{query}', top_k={k}")
+        logger.info(f"[STM] Performed vector query: query='{query}', top_k={k}")
         return [{"text": d.page_content,
                  "meta": d.metadata,
                  "score": score}
@@ -190,14 +188,14 @@ class ShortTermMemory:
             if itm.task_id == task_id:
                 traj.append(itm)
                 self.r.delete(key)
-                logger.info(f"Deleted key: {key}")
+                logger.info(f"[STM] Deleted key: {key}")
 
         # ~~~~~~ Sort by timestamp ~~~~~~
         traj.sort(key=lambda i: i.ts)
 
         # ~~~~~~ Convert trace to LLM-friendly prompt ~~~~~~
         formatted_traj = self._format_traj_as_prompt(traj)
-        logger.info(f"Finalized task {task_id}: {len(traj)} items.")
+        logger.info(f"[STM] Finalized task {task_id}: {len(traj)} items.")
         return traj, formatted_traj
 
     @staticmethod
@@ -225,7 +223,7 @@ class ShortTermMemory:
         key = self._key(idx)
         raw = self.r.get(key)
         if not raw:
-            logger.warning(f"update_access: key not found: {key}")
+            logger.warning(f"[STM] update_access: key not found: {key}")
             return
         doc = json.loads(raw)
         itm = MemoryItem.from_json(doc)
@@ -236,7 +234,7 @@ class ShortTermMemory:
             json.dumps(itm.to_json(), ensure_ascii=False),
             ex=self.ttl
         )
-        logger.info(f"Updated access for id={idx}: access={itm.access}")
+        logger.info(f"[STM] Updated access for id={idx}: access={itm.access}")
 
     def forget(self):
         """
@@ -253,7 +251,7 @@ class ShortTermMemory:
                 self.r.delete(k)
                 logger.info(f"Deleted key: {k}")
                 forgotten += 1
-        logger.info(f"Forgotten {forgotten} items (threshold={self.forget_thr}).")
+        logger.info(f"[STM] Forgotten {forgotten} items (threshold={self.forget_thr}).")
 
     def gate_to_reflection_pool(self)  -> List[MemoryItem]:
         """
@@ -267,7 +265,7 @@ class ShortTermMemory:
             itm = MemoryItem.from_json(json.loads(raw))
             itm.update_item_scores()
             logger.info(
-                f"check item: "
+                f"[STM] check item: "
                 f"quality={itm.quality_score:.3f}  "
                 f"privacy={itm.privacy_score:.3f}"
                 f"value={itm.value_score}"
@@ -275,7 +273,8 @@ class ShortTermMemory:
             if self.filter_obj and self.filter_obj.filter(itm):
                 pushed.append(itm)
                 self.r.delete(key)
-        logger.info(f"Migrated {len(pushed)} items to reflection pool.")
+                logger.info("[STM] Migrated item to reflection pool: key=%s", key)
+        logger.info(f"[STM] Migrated {len(pushed)} items to reflection pool.")
 
         return pushed
 
@@ -286,7 +285,7 @@ class ShortTermMemory:
                 self._process_valuable_items()
                 time.sleep(self.background_interval)
             except Exception as e:
-                logger.warning(f"⚠️ STM background loop exception: {e}")
+                logger.warning(f"[STM] ⚠️ STM background loop exception: {e}")
 
     def _decay_memory(self):
         # internal_reflections
@@ -306,7 +305,7 @@ class ShortTermMemory:
                 ex=self.ttl
             )
 
-        logger.debug("✅ STM all memory items have completed decay update")
+        logger.debug("[STM] ✅ STM all memory items have completed decay update")
 
     def _process_valuable_items(self, pool: Optional[ReflectionPool] = None):
         if pool is None:
@@ -315,16 +314,17 @@ class ShortTermMemory:
         # Handling internal_reflections
         for ref in list(self.internal_reflections):
             score = ref.retain_score
+            logger.debug("[STM] Processing internal reflection score=%.3f", score)
 
             if score >= 0.85:
                 # Upload to shared pool
                 pool.add(level="shared", content=ref.content, meta=ref.meta)
-                logger.info(f"✅ Internal uploaded to the shared pool: {ref.content[:50]}...")
+                logger.info(f"[STM] ✅ Internal uploaded to the shared pool: {ref.content[:50]}...")
                 self.internal_reflections.remove(ref)
             elif 0.7 <= score < 0.85:
-                logger.info(f"🟡 Internal is kept in STM, awaiting further evolution: {ref.content[:50]}...")
+                logger.info(f"[STM] 🟡 Internal is kept in STM, awaiting further evolution: {ref.content[:50]}...")
             else:
-                logger.info(f"⚠️ Internal projects have low scores and may be forgotten:{ref.content[:50]}...")
+                logger.info(f"[STM] ⚠️ Internal projects have low scores and may be forgotten:{ref.content[:50]}...")
 
         # Processing items in the main STM
         for key in self._scan_valid_keys():
@@ -333,16 +333,17 @@ class ShortTermMemory:
                 continue
             itm = MemoryItem.from_json(json.loads(raw))
             score = itm.retain_score
+            logger.debug("[STM] Processing STM item key=%s score=%.3f", key, score)
 
             if score >= 0.85:
                 pool.add(level="shared", content=itm.content, meta=itm.meta)
                 itm.meta["shared"] = True
                 self.r.set(key, json.dumps(itm.to_json(), ensure_ascii=False), ex=self.ttl)
-                logger.info(f"✅ STM project uploaded to the shared pool: {itm.content[:50]}...")
+                logger.info(f"[STM] ✅ STM project uploaded to the shared pool: {itm.content[:50]}...")
             elif 0.7 <= score < 0.85:
-                logger.info(f"🟡 STM project continues to be retained: {itm.content[:50]}...")
+                logger.info(f"[STM] 🟡 STM project continues to be retained: {itm.content[:50]}...")
             else:
-                logger.info(f"⚠️ STM projects are marked with low scores and may be considered for cleaning in the future: {itm.content[:50]}...")
+                logger.info(f"[STM] ⚠️ STM projects are marked with low scores and may be considered for cleaning in the future: {itm.content[:50]}...")
 
     # ------------------------------------------------------------------ #
     #                       Persistence and recovery
@@ -352,7 +353,7 @@ class ShortTermMemory:
         if self.use_vectors and self.index is not None:
             path =  f"{SHORT_TERM_MEMORY_DEFAULT_CFG['stm_db']}"
             self.index.save_local(path)
-            logger.info(f"Flushed index to: {path}")
+            logger.info(f"[STM] Flushed index to: {path}")
         pass
 
     def save_index(self):
@@ -360,7 +361,7 @@ class ShortTermMemory:
         path = f"{SHORT_TERM_MEMORY_DEFAULT_CFG['stm_db']}"
         if self.use_vectors:
             self.index.save_local(path)
-            logger.info(f"Saved index to: {path}")
+            logger.info(f"[STM] Saved index to: {path}")
 
     def load_index(self):
         """Load vector index from the specified path"""
@@ -371,12 +372,12 @@ class ShortTermMemory:
                 embeddings=self.embedding_model,
                 allow_dangerous_deserialization=True
             )
-            logger.info(f"Loaded index from: {path}")
+            logger.info(f"[STM] Loaded index from: {path}")
 
     def stop(self):
         self.running = False
         self.thread.join()
-        logger.info("✅ STM background thread has been closed gracefully")
+        logger.info("[STM] ✅ STM background thread has been closed gracefully")
 
     # ------------------------------------------------------------------ #
     #                       Utility Methods / Static Helpers
@@ -397,7 +398,7 @@ class ShortTermMemory:
         else:
             probe = self.embedding_model.embed_query("probe")
             dim = len(probe)
-        logger.info(f"Initializing FAISS index with dimension: {dim}")
+        logger.info(f"[STM] Initializing FAISS index with dimension: {dim}")
         return FAISS(
             embedding_function=self.embedding_model,
             index=faiss.IndexFlatIP(dim),

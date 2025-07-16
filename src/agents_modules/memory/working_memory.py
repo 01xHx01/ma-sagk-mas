@@ -32,8 +32,6 @@ from config import ENV, LOG_DIR, WORKING_MEMORY_DEFAULT_CFG
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================
-__all__ = ["WorkingMemory"]
-
 logger = logging.getLogger(__name__)
 
 REDIS_URL = ENV["REDIS_URL"]
@@ -92,7 +90,7 @@ class WorkingMemory:
         role = role.lower()
         cls = self.cfg["ROLE_MAP"].get(role)
         if not cls:
-            logger.error(f"[WorkingMemory Add] Unknown role: {role}")
+            logger.error("[WorkingMemory Add] Unknown role: %s", role)
             raise ValueError(f"Unknown role: {role}")
 
         metadata = {
@@ -106,12 +104,8 @@ class WorkingMemory:
         msg_obj = cls(content=f"[dialogue] {content_with_meta}")
         self.history.add_message(msg_obj)
 
-        logger.info(f"[WorkingMemory Add] "
-                    f"Role: {role}, "
-                    f"Content: {content}, "
-                    f"Tags: {tags}, "
-                    f"Category: {category}, "
-                    f"Priority: {priority}")
+        logger.info("[WorkingMemory Add] Role: %s, Preview: %s, Tags: %s, Category: %s, Priority: %s",
+                    role, content[:50] + ("..." if len(content) > 50 else ""), tags, category, priority)
 
     def add_perception_dialogue(
             self,
@@ -124,27 +118,25 @@ class WorkingMemory:
         content_preview = perception_event.to_summary_line()
         msg_cls = self.cfg["ROLE_MAP"].get(perception_event.source, SystemMessage)
         msg = msg_cls(content=f"[perception] {content_preview}")
-
         self.history.add_message(msg)
 
-        logger.info(f"[WorkingMemory AddPerceptionDialogue] "
-                    f"Category: {perception_event.type}, "
-                    f"Content: {content_preview}")
+        logger.info("[WorkingMemory AddPerceptionDialogue] Source: %s, Type: %s, Preview: %s",
+                    perception_event.source, perception_event.type,
+                    content_preview[:50] + ("..." if len(content_preview) > 50 else ""))
 
     def add_scratchpad(self, content: str) -> None:
         """Append scratchpad to WM"""
         msg_obj = SystemMessage(content=f"[scratchpad] {content}")
         self.history.add_message(msg_obj)
 
-        logger.info(f"[WorkingMemory AppendScratchpad] Content: {content}")
+        logger.info("[WorkingMemory AppendScratchpad] Preview: %s", content[:50] + ("..." if len(content) > 50 else ""))
 
     def add_profile(self,profile: Profile):
-        label = "profile"
         prompt = profile.build_system_prompt()
         msg = SystemMessage(content=f"[profile] {prompt}")
         self.history.add_message(msg)
 
-        logger.info(f"[WorkingMemory Add Agent Profile] Label: {label}, Content: {prompt}")
+        logger.info("[WorkingMemory Add Agent Profile] Preview: %s", prompt[:50] + ("..." if len(prompt) > 50 else ""))
 
     def query_messages_by_tag(self, tag: str) -> List[str]:
         """Query messages containing a specific tag."""
@@ -158,7 +150,7 @@ class WorkingMemory:
                         results.append(m.content)
                 except json.JSONDecodeError:
                     continue
-        logger.info(f"[WorkingMemory Query] Found {len(results)} messages with tag: {tag}")
+        logger.info("[WorkingMemory Query] Tag: %s, Found: %d messages", tag, len(results))
         return results
 
     def get_scratchpad(self) -> List[str]:
@@ -167,8 +159,17 @@ class WorkingMemory:
             m.content for m in self.history.messages
             if m.type == "system" and m.content.startswith("[scratchpad]")
         ]
-        logger.info(f"[WorkingMemory GetScratchpad] Count: {len(scratchpad)}")
+        logger.info("[WorkingMemory GetScratchpad] Count: %d", len(scratchpad))
         return scratchpad
+
+    def get_non_scratchpad_messages(self) -> List[str]:
+        """
+        Return all message contents excluding scratchpad messages.
+        """
+        return [
+            m.content for m in self.history.messages
+            if not (m.type == "system" and m.content.startswith("[scratchpad]"))
+        ]
 
     def get_history(self) -> str:
         """Return a short-term chat window as a single formatted string."""
@@ -185,8 +186,9 @@ class WorkingMemory:
                 type="wm_snapshot",
                 content=m.content,
                 meta={"origin_type": m.type}
-            ) # type: ignore
+            )  # type: ignore
             records.append(item)
+        logger.info("[WorkingMemory Snapshot] Total: %d items", len(records))
         return records
 
     def clear(self) -> None:
@@ -203,20 +205,20 @@ class WorkingMemory:
         path = Path(f"{self.cfg['wm_checkpoints']}/{self.session_id}_backup.json")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
-        logger.info(f"[WorkingMemory DumpToFile] Dumped {len(data)} messages to {path}")
+        logger.info("[WorkingMemory DumpToFile] Dumped %d messages to %s", len(data), path)
 
     def restore_from_file(self):
         self.clear()
         path = Path(f"{self.cfg.get('wm_checkpoints')}/{self.session_id}_backup.json")
         if not path.exists():
-            logger.warning(f"[WorkingMemory RestoreFromFile] Backup file not found: {path}")
+            logger.warning("[WorkingMemory RestoreFromFile] Backup file not found: %s", path)
             return
         msgs = json.loads(path.read_text())
         for m in msgs:
             role_cls = self.cfg["ROLE_MAP"].get(m["type"])
             if role_cls:
                 self.history.add_message(role_cls(m.get("content") or m["data"]["content"]))
-        logger.info(f"[WorkingMemory RestoreFromFile] Restored {len(msgs)} messages from {path}")
+        logger.info("[WorkingMemory RestoreFromFile] Restored %d messages from %s", len(msgs), path)
 
 # ===================================================================
 #                             CLASS: WorkingMemoryNode
@@ -237,8 +239,10 @@ class WorkingMemoryNode(
         user_input = input.get("input", "").strip()
         if user_input:
             self.wm.conv_memory.chat_memory.add_user_message(user_input)
+            logger.info("[WorkingMemoryNode Invoke] User input received, length: %d", len(user_input))
 
         history_prompt = self.wm.conv_memory.load_memory_variables({}).get("history", "")
+        logger.debug("[WorkingMemoryNode Invoke] History prompt length: %d", len(history_prompt))
 
         return {
             **input,
@@ -252,6 +256,7 @@ class WorkingMemoryNode(
         config: Optional[RunnableConfig] = None,
         **kwargs: Any
     ) -> Sequence[Dict[str, Any]]:
+        logger.info("[WorkingMemoryNode Batch] Processing batch size: %d", len(inputs))
         return [self.invoke(i, config=config, **kwargs) for i in inputs]
 
     def stream(
@@ -260,4 +265,5 @@ class WorkingMemoryNode(
         config: Optional[RunnableConfig] = None,
         **kwargs: Any
     ) -> Iterator[Dict[str, Any]]:
+        logger.info("[WorkingMemoryNode Stream] Streaming single input.")
         yield self.invoke(input, config=config, **kwargs)

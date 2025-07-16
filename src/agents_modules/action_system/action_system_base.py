@@ -15,9 +15,11 @@ class ActionSystem:
         """
         self.toolkit = toolkit or {}
         self.action_registry = action_registry or {}
+        logger.info(f"[ActionSystem] Initialized with {len(self.toolkit)} tools and {len(self.action_registry)} actions.")
 
     @staticmethod
     def create_actions_from_capabilities(capabilities: list[str]) -> dict:
+        logger.info(f"[ActionSystem] Creating actions from capabilities: {capabilities}")
         actions = {}
 
         for cap in capabilities:
@@ -27,7 +29,8 @@ class ActionSystem:
 
             # noinspection PyUnresolvedReferences
             actions[cap] = (lambda cap=cap: lambda **kwargs: action_fn(**kwargs))()
-
+            logger.debug(f"[ActionSystem] Created action for capability: '{cap}'")
+        logger.info(f"[ActionSystem] Total actions created: {len(actions)}")
         return actions
 
     def execute_action(self, action_step: str, params: dict = None) -> dict:
@@ -45,10 +48,13 @@ class ActionSystem:
         if action_step in self.action_registry:
             try:
                 result_data = self.action_registry[action_step](**(params or {}))
+                logger.debug(f"[ActionSystem] Action '{action_step}' executed successfully. Output: {result_data}")
                 result = {"success": True, "output": result_data}
             except Exception as e:
+                logger.error(f"[ActionSystem] Error during action '{action_step}': {e}", exc_info=True)
                 result = {"success": False, "error": str(e)}
         else:
+            logger.warning(f"[ActionSystem] Action '{action_step}' not found in registry.")
             result = {"success": False, "error": "Action not found in registry"}
 
         return result
@@ -69,13 +75,18 @@ class ActionSystem:
             tool_name = tool_req.get("tool")
             params = tool_req.get("params", {})
 
+            logger.debug(f"[ActionSystem] Invoking tool: '{tool_name}' with params: {params}")
+
             if tool_name in self.toolkit:
                 try:
                     result = self.toolkit[tool_name](**params)
+                    logger.debug(f"[ActionSystem] Tool '{tool_name}' executed successfully. Result: {result}")
                     results.append({"tool": tool_name, "params": params, "result": result})
                 except Exception as e:
+                    logger.error(f"[ActionSystem] Error during tool '{tool_name}': {e}", exc_info=True)
                     results.append({"tool": tool_name, "params": params, "error": str(e)})
             else:
+                logger.warning(f"[ActionSystem] Tool '{tool_name}' not found.")
                 results.append({"tool": tool_name, "params": params, "error": "Tool not found"})
-
+        logger.info(f"[ActionSystem] Tool usage completed with {len(results)} results.")
         return results

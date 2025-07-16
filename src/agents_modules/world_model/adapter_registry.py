@@ -7,6 +7,12 @@
 # -*- coding: utf-8 -*-
 
 # ===================================================================
+#                             ENVIRONMENT & INITIALIZATION
+# ===================================================================
+import logging
+logger = logging.getLogger(__name__)
+
+# ===================================================================
 #                             CLASS: AdapterRegistry
 # ===================================================================
 class AdapterRegistry:
@@ -27,6 +33,7 @@ class AdapterRegistry:
     #                       Public API Methods
     # ------------------------------------------------------------------ #
     def get_adapter(self, adapter_name: str):
+        logger.info(f"[AdapterRegistry.get_adapter] Getting adapter: {adapter_name}")
         if adapter_name == "memory":
             return self.memory_adapter
         elif adapter_name == "cognition":
@@ -34,9 +41,11 @@ class AdapterRegistry:
         elif adapter_name == "profile":
             return self.profile_adapter
         else:
+            logger.error(f"[AdapterRegistry.get_adapter] Unknown adapter requested: {adapter_name}")
             raise ValueError(f"Unknown adapter: {adapter_name}")
 
     def register_adapter(self, adapter_name: str, adapter_instance):
+        logger.info(f"[AdapterRegistry.register_adapter] Registering adapter: {adapter_name}")
         if adapter_name == "memory":
             self.memory_adapter = adapter_instance
         elif adapter_name == "cognition":
@@ -44,4 +53,5 @@ class AdapterRegistry:
         elif adapter_name == "profile":
             self.profile_adapter = adapter_instance
         else:
+            logger.error(f"[AdapterRegistry.register_adapter] Unknown adapter: {adapter_name}")
             raise ValueError(f"Unknown adapter: {adapter_name}")

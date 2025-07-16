@@ -77,7 +77,7 @@ def test_initialize_static_transitions_full_graph(transition_model, source_state
         max_depth=5
     )
     # Check if there are paths from Z1 to deep zones
-    source_id = transition_model._generate_state_id(source_state, only_location=True)
+    source_id = transition_model._generate_state_id(source_state)
     found_path = False
     for node_id in transition_model.graph.nodes:
         node_json = transition_model.state_id_map.get(node_id)
@@ -150,6 +150,29 @@ def test_find_static_node_id(transition_model, source_state):
     node_state = StateSchema.model_validate_json(node_json)
     assert node_state.task_context.location == dynamic_state.task_context.location
 
+def test_state_id_changes_with_full_mode(transition_model, source_state):
+    """Test state id changes when using full_mode=True due to extra fields."""
+
+    base_id = transition_model._generate_state_id(source_state, full_mode=False)
+
+    modified_state = source_state.model_copy(deep=True)
+    modified_state.environment_layout = {"some_key": "some_value"}
+
+    full_mode_id = transition_model._generate_state_id(modified_state, full_mode=True)
+
+    assert base_id != full_mode_id
+
+def test_state_id_stable_with_whitelist(transition_model, source_state):
+    """Test state id remains stable under whitelist mode (full_mode=False) even if extra fields exist."""
+
+    base_id = transition_model._generate_state_id(source_state, full_mode=False)
+
+    modified_state = source_state.model_copy(deep=True)
+    modified_state.environment_layout = {"some_key": "some_value"}
+
+    same_id = transition_model._generate_state_id(modified_state, full_mode=False)
+
+    assert base_id == same_id
 # ---------------------------
 # Prediction & path tests
 # ---------------------------

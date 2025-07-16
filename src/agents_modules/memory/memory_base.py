@@ -44,7 +44,7 @@ os.environ["HF_HOME"] = model_cache_path
 os.environ["TRANSFORMERS_CACHE"] = model_cache_path
 model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", cache_folder=model_cache_path)
 
-logger.info("✅ Model loading completed, cache path:", model_cache_path)
+logger.info("[MemoryModule] Model loading completed, cache path:", model_cache_path)
 
 # ===================================================================
 #                             CLASS: MemoryModule
@@ -84,30 +84,35 @@ class MemoryModule:
         self.procedure = ProceduralMemory(embedding=self.global_embedding)
         self.learning = UnifiedScenarioLearningMemory()
 
-        logger.info("MemoryModule initialized for agent: %s", self.agent_id)
+        logger.info("[MemoryModule] Initialized for agent: %s", self.agent_id)
 
     # ------------------------------------------------------------------ #
     #                      Initialization
     # ------------------------------------------------------------------ #
     def init_filter(self):
         filter_params = self.profile.get_memory_filter_params()
+        logger.debug("[MemoryModule] Initializing memory filter with params: %s", filter_params)
         filter_obj = MemoryFilter(
             quality_threshold=filter_params["quality_threshold"],
             privacy_threshold=filter_params["privacy_threshold"],
             sensitive_keywords=filter_params["privacy_keywords"]
         )
         self.stm.set_filter(filter_obj)
+        logger.info("[MemoryModule] Memory filter initialized.")
 
     # ------------------------------------------------------------------ #
     #                      Working Memory & Dialogue
     # ------------------------------------------------------------------ #
     def get_working_memory(self, task_id: str) -> WorkingMemory:
         if task_id not in self.wm_pool:
+            logger.debug("[MemoryModule] Creating new WorkingMemory for task: %s", task_id)
             self.wm_pool[task_id] = WorkingMemory(
                 agent_id=self.agent_id,
                 session_id=task_id,
                 llm=self.llm,
             )
+        else:
+            logger.debug("[MemoryModule] Retrieved existing WorkingMemory for task: %s", task_id)
         return self.wm_pool[task_id]
 
     def start_task(self, task_id: str) -> WorkingMemory:
@@ -115,8 +120,9 @@ class MemoryModule:
 
         if not any(m.content.startswith("[profile]") for m in wm.history.messages):
             wm.add_profile(self.profile)
+            logger.debug("[MemoryModule] Added profile to WorkingMemory for task: %s", task_id)
 
-        logger.info("[MemoryModule] Working-memory session started: %s", task_id)
+        logger.info("[MemoryModule] Task started: %s", task_id)
         return wm
 
     def get_working_memory_history(
@@ -127,18 +133,17 @@ class MemoryModule:
     ) -> str | list[str]:
         wm = self.wm_pool.get(task_id)
         if not wm:
+            logger.warning("[MemoryModule] Requested history for non-existent task: %s", task_id)
             return [] if as_list else ""
 
+        logger.debug("[MemoryModule] Fetching last %d entries of history for task: %s", last_n, task_id)
         history = wm.get_history()
         if isinstance(history, list):
             slice_ = history[-last_n:]
             if not as_list:
                 str_list = []
                 for m in slice_:
-                    if hasattr(m, "content"):
-                        str_list.append(m.content)
-                    else:
-                        str_list.append(str(m))
+                    str_list.append(m.content if hasattr(m, "content") else str(m))
                 return "\n".join(str_list)
             else:
                 return slice_
@@ -147,142 +152,216 @@ class MemoryModule:
             slice_ = lines[-last_n:]
             return slice_ if as_list else "\n".join(slice_)
 
+    def get_working_memory_history_non_scratchpad(
+            self,
+            task_id: str,
+            last_n: int = 6,
+            as_list: bool = False,
+    ) -> str | list[str]:
+        wm = self.wm_pool.get(task_id)
+        if not wm:
+            logger.warning("[MemoryModule] Requested history for non-existent task: %s", task_id)
+            return [] if as_list else ""
+
+        logger.debug("[MemoryModule] Fetching last %d non-scratchpad entries of history for task: %s", last_n, task_id)
+
+        non_scratchpad_msgs = wm.get_non_scratchpad_messages()
+        if not non_scratchpad_msgs:
+            logger.warning(
+                "[MemoryModule] No non-scratchpad messages found for task: %s. "
+                "Returning last %d entries of history instead.",
+                task_id, last_n
+            )
+            return [] if as_list else ""
+
+        slice_ = non_scratchpad_msgs[-last_n:]
+
+        if as_list:
+            return slice_
+        else:
+            return "\n".join(slice_)
+
     def add_dialogue(self, task_id: str, role: str, content: str):
+        logger.debug("[MemoryModule] Adding dialogue to task %s: [%s] %s", task_id, role, content)
         wm = self.get_working_memory(task_id)
         wm.add_dialogue(role, content)
 
     def add_scratch(self, task_id: str, content: str):
+        logger.debug("[MemoryModule] Adding scratchpad to task %s: %s", task_id, content)
         wm = self.get_working_memory(task_id)
         wm.add_scratchpad(content)
 
     def add_perception(self, task_id: str, item: MemoryItem):
+        logger.debug("[MemoryModule] Adding perception to task %s: %s", task_id, item)
         wm = self.get_working_memory(task_id)
         wm.add_perception_dialogue(item)
 
     def add_profile(self, task_id: str, profile: Profile):
+        logger.debug("[MemoryModule] Adding profile to task %s", task_id)
         wm = self.get_working_memory(task_id)
         wm.add_profile(profile)
 
     def extract_recent_steps_for_fewshot(self, task_id: str, num_steps: int = 3) -> str:
+        logger.debug("[MemoryModule] Extracting few-shot block from task %s (last %d steps)", task_id, num_steps)
         wm = self.wm_pool.get(task_id)
         if not wm:
+            logger.warning("[MemoryModule] Cannot extract steps: no WorkingMemory for task %s", task_id)
             return ""
         scratchpads = wm.get_scratchpad()[-num_steps:]
         history_text = wm.get_history()
-
-        fewshot_block = f"Conversation History:\n{history_text}\n\nScratchpad Steps:\n" + "\n".join(scratchpads)
-        return fewshot_block
+        return f"Conversation History:\n{history_text}\n\nScratchpad Steps:\n" + "\n".join(scratchpads)
 
     def complete_task(self, task_id: str) -> Tuple[List[MemoryItem], str]:
+        logger.info("[MemoryModule] Completing task: %s", task_id)
         wm = self.wm_pool.pop(task_id, None)
         snapshots = wm.snapshot() if wm else []
         self.stm.snapshot_records(snapshots)
-
         if wm:
             wm.clear()
-
+            logger.debug("[MemoryModule] Cleared WorkingMemory for task: %s", task_id)
         traj, formatted = self.stm.finalize_task(task_id)
+        logger.info("[MemoryModule] Task %s finalized, trajectory size: %d", task_id, len(traj))
         return traj, formatted
-
     # ------------------------------------------------------------------ #
     #                          STM
     # ------------------------------------------------------------------ #
     def add_to_stm(self, item: MemoryItem) -> int:
+        logger.debug("[MemoryModule] Adding item to STM: %s", item)
         return self.stm.add(item)
 
     def add_reflection_to_stm(self, reflection: MemoryItem):
+        logger.debug("[MemoryModule] Adding reflection to STM: %s", reflection)
         return self.stm.add_reflection(reflection)
 
     # ------------------------------------------------------------------ #
     #                          LTM
     # ------------------------------------------------------------------ #
     def add_to_semantic(self, item: MemoryItem, use_qdrant: bool = False):
+        logger.debug("[MemoryModule] Adding item to semantic memory (qdrant=%s): %s", use_qdrant, item)
         if use_qdrant:
             self.semantic_qdrant.add(item)
         else:
             self.semantic.add(item)
 
     def add_to_procedural(self, meta: Dict[str, Any], steps: List[Dict[str, Any]]) -> str:
+        logger.debug("[MemoryModule] Adding procedural memory: meta=%s, steps=%d", meta, len(steps))
         return self.procedure.add_procedure(meta, steps)
 
     def evolve_procedure(self, base_name: str, meta: Dict[str, Any], steps: List[Dict[str, Any]]) -> str:
+        logger.debug("[MemoryModule] Evolving procedure: base=%s, meta=%s", base_name, meta)
         return self.procedure.evolve_procedure(base_name, meta, steps)
 
     def add_to_learning(self, task_id: str, text: str, scenario_name: str):
+        logger.debug("[MemoryModule] Adding to learning: task=%s, scenario=%s", task_id, scenario_name)
         self.learning.add_reflection(task_id, text, scenario_name)
 
     def add_observation_to_learning(self, item: MemoryItem, scenario_name: str) -> str:
+        logger.debug("[MemoryModule] Adding observation: %s to scenario: %s", item, scenario_name)
         return self.learning.add_observation(item, scenario_name)
 
     def add_triple_to_learning(self, text: str, scenario_name: str, observation_id: Optional[str] = None):
+        logger.debug("[MemoryModule] Adding triple: scenario=%s, text=%s, obs_id=%s", scenario_name, text, observation_id)
         self.learning.add(text, scenario_name, observation_id)
 
     def drain_reflections(self, max_items: int = 100) -> List[MemoryItem]:
+        logger.info("[MemoryModule] Draining reflections, max_items=%d", max_items)
         items = self.stm.gate_to_reflection_pool()
         for itm in items[:max_items]:
             self.add_to_semantic(itm)
             self.add_to_learning(itm.task_id, itm.content, itm.context or "default")
-        logger.info(f"Drained and routed {len(items[:max_items])} items to LTM.")
+        logger.info("[MemoryModule] Drained and routed %d items to LTM.", len(items[:max_items]))
         return items[:max_items]
 
     # ------------------------------------------------------------------ #
     #                            Query Interfaces
     # ------------------------------------------------------------------ #
+    def query_stm(self, query: str, top_k: int = 3) -> List[str]:
+        logger.info("[MemoryModule] Querying semantic memory: '%s' (top_k=%d)", query, top_k)
+        results = self.stm.query(query, k=top_k)
+        logger.debug("[MemoryModule] Semantic query returned %d results", len(results))
+        return [m["text"] for m in results]
+
     def query_semantic(self, query: str, top_k: int = 3) -> List[str]:
-        return [m["text"] for m in self.semantic.query(query, k=top_k)]
+        logger.info("[MemoryModule] Querying semantic memory: '%s' (top_k=%d)", query, top_k)
+        results = self.semantic.query(query, k=top_k)
+        logger.debug("[MemoryModule] Semantic query returned %d results", len(results))
+        return [m["text"] for m in results]
 
     def query_semantic_qdrant(self, query: str, top_k: int = 3) -> List[str]:
-        return [m["text"] for m in self.semantic_qdrant.query(query, k=top_k)]
+        logger.info("[MemoryModule] Querying semantic Qdrant: '%s' (top_k=%d)", query, top_k)
+        results = self.semantic_qdrant.query(query, k=top_k)
+        logger.debug("[MemoryModule] Semantic Qdrant query returned %d results", len(results))
+        return [m["text"] for m in results]
 
     def query_procedure(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
-        return self.procedure.query_procedure_semantic(query, top_k)
+        logger.info("[MemoryModule] Querying procedure memory: '%s' (top_k=%d)", query, top_k)
+        results = self.procedure.query_procedure_semantic(query, top_k)
+        logger.debug("[MemoryModule] Procedure query returned %d results", len(results))
+        return results
 
     def query_scenario_learning(self, hint: str, k: int = 3) -> Dict:
-        return self.learning.query(hint, k)
+        logger.info("[MemoryModule] Querying scenario learning with hint: '%s' (top_k=%d)", hint, k)
+        result = self.learning.query(hint, k)
+        logger.debug("[MemoryModule] Scenario learning query result keys: %s", list(result.keys()))
+        return result
 
     def retrieve_similar_observations(self, query: str, k: int = 3) -> List[Dict]:
-        return self.learning.retrieve_similar_observations(query, k)
+        logger.info("[MemoryModule] Retrieving similar observations: '%s' (top_k=%d)", query, k)
+        results = self.learning.retrieve_similar_observations(query, k)
+        logger.debug("[MemoryModule] Similar observations returned %d results", len(results))
+        return results
 
     def recommend_next_procedures(self, current_proc_name: str, top_k: int = 3) -> List[str]:
-        return self.procedure.recommend_next_procedures(current_proc_name, top_k)
+        logger.info("[MemoryModule] Recommending next procedures for: '%s' (top_k=%d)", current_proc_name, top_k)
+        recommendations = self.procedure.recommend_next_procedures(current_proc_name, top_k)
+        logger.debug("[MemoryModule] Procedure recommendations: %s", recommendations)
+        return recommendations
 
     # ------------------------------------------------------------------ #
     #                           Config & Lifecycle
     # ------------------------------------------------------------------ #
     def adjust_by_context(self, llm, context_desc: str, context_label: str):
+        logger.info("[MemoryModule] Adjusting by context: %s", context_label)
         self._gate_mgr.auto_select(llm, context_desc)
         self._hyper = self._gate_mgr.get_active()
         self.stm.cfg = self._hyper
         self.current_context = context_label
-        logger.info(f"[Memory] Context ← {context_label}, Hyper-params updated: {self._hyper}")
+        logger.debug("[MemoryModule] Context updated, hyper-params: %s", self._hyper)
 
     def select_profile(self, scenario_name: str):
+        logger.info("[MemoryModule] Selecting profile for scenario: %s", scenario_name)
         self._gate_mgr.select_or_create_by_scenario(scenario_name)
         self._hyper = self._gate_mgr.get_active()
         self.stm.cfg = self._hyper
-        logger.info(f"[MemoryModule] Auto-selected and updated hyper-parameters: {self._hyper}")
+        logger.debug("[MemoryModule] Profile selected, hyper-params: %s", self._hyper)
 
     def tune_hyper_params(self, lambda_vals=None, mu_vals=None, forget_thr=None):
+        logger.info("[MemoryModule] Tuning hyper-parameters.")
         if lambda_vals:
+            logger.debug("[MemoryModule] Updating lambda: %s", lambda_vals)
             self._gate_mgr.update_param("lambda", list(lambda_vals))
         if mu_vals:
+            logger.debug("[MemoryModule] Updating mu: %s", mu_vals)
             self._gate_mgr.update_param("mu", list(mu_vals))
         if forget_thr is not None:
+            logger.debug("[MemoryModule] Updating forget threshold: %s", forget_thr)
             self._gate_mgr.update_param("forget_threshold", forget_thr)
-
         self._hyper = self._gate_mgr.get_active()
         self.stm.cfg = self._hyper
+        logger.info("[MemoryModule] Hyper-parameters tuned: %s", self._hyper)
 
     def save_all(self):
+        logger.info("[MemoryModule] Saving all submodules.")
         self.semantic.flush()
         self.semantic_qdrant.flush()
         self.procedure.close()
         self.learning.close()
-        logger.info("[MemoryModule] Saved all submodules.")
+        logger.info("[MemoryModule] All submodules saved successfully.")
 
     def shutdown(self):
+        logger.info("[MemoryModule] Shutting down.")
         self.save_all()
         self.stm.stop()
         for wm in self.wm_pool.values():
             wm.clear()
-        logger.info("[MemoryModule] Shutdown complete for all modules.")
+        logger.info("[MemoryModule] Shutdown complete.")

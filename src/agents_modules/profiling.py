@@ -69,7 +69,7 @@ class Profile:
 
     def to_dict(self):
         d = asdict(self)
-        logger.debug("Converted profile to dict: %s", d)
+        logger.debug("[Profile.to_dict] Converted profile to dict: %s", d)
         return d
 
     def get_memory_filter_params(self) -> dict:
@@ -77,7 +77,7 @@ class Profile:
         rt = self.psych.risk_tolerance
         p_th = {"low": 0.9, "medium": 0.7, "high": 0.5}[rt.value]
         logger.info(
-            "Memory filter params computed: quality_threshold=%.2f, privacy_threshold=%.2f, keywords=%s",
+            "[Profile.get_memory_filter_params] Computed params: quality_threshold=%.2f, privacy_threshold=%.2f, keywords=%s",
             q_th, p_th, self.psych.privacy_keywords
         )
         return {
@@ -96,50 +96,50 @@ class Profile:
             f"Description: {b.description}"
         ]
         prompt = "\n".join(lines)
-        logger.debug("System prompt built: %s", prompt.replace('\n', ' | '))
+        logger.debug("[Profile.build_system_prompt] Built system prompt: %s", prompt.replace('\n', ' | '))
         return prompt
 
     def merge(self, other):
-        """Merge another Profile into this Profile.
+        logger.info("[Profile.merge] Merging profiles.")
 
-        Fields in 'other' will override current ones if they are not None.
-        """
         if other.basic:
             if other.basic.name:
-                logger.debug("Updating name: %s → %s", self.basic.name, other.basic.name)
+                logger.debug("[Profile.merge] Updating name: %s → %s", self.basic.name, other.basic.name)
                 self.basic.name = other.basic.name
             if other.basic.role:
-                logger.debug("Updating role: %s → %s", self.basic.role, other.basic.role)
+                logger.debug("[Profile.merge] Updating role: %s → %s", self.basic.role, other.basic.role)
                 self.basic.role = other.basic.role
             if other.basic.capabilities:
-                logger.debug("Updating capabilities: %s → %s", self.basic.capabilities, other.basic.capabilities)
+                logger.debug("[Profile.merge] Updating capabilities: %s → %s", self.basic.capabilities, other.basic.capabilities)
                 self.basic.capabilities = other.basic.capabilities
             if other.basic.description:
-                logger.debug("Updating description.")
+                logger.debug("[Profile.merge] Updating description.")
+                self.basic.description = other.basic.description
 
         if other.psych:
             if other.psych.cooperation:
-                logger.debug("Updating cooperation: %s → %s", self.psych.cooperation, other.psych.cooperation)
+                logger.debug("[Profile.merge] Updating cooperation: %s → %s", self.psych.cooperation, other.psych.cooperation)
                 self.psych.cooperation = other.psych.cooperation
             if other.psych.risk_tolerance:
-                logger.debug("Updating risk tolerance: %s → %s", self.psych.risk_tolerance, other.psych.risk_tolerance)
+                logger.debug("[Profile.merge] Updating risk tolerance: %s → %s", self.psych.risk_tolerance, other.psych.risk_tolerance)
                 self.psych.risk_tolerance = other.psych.risk_tolerance
             if other.psych.exploration_rate is not None:
-                logger.debug("Updating exploration rate: %.2f → %.2f", self.psych.exploration_rate, other.psych.exploration_rate)
+                logger.debug("[Profile.merge] Updating exploration rate: %.2f → %.2f", self.psych.exploration_rate, other.psych.exploration_rate)
                 self.psych.exploration_rate = other.psych.exploration_rate
             if other.psych.communication:
-                logger.debug("Updating communication style: %s → %s", self.psych.communication, other.psych.communication)
+                logger.debug("[Profile.merge] Updating communication style: %s → %s", self.psych.communication, other.psych.communication)
                 self.psych.communication = other.psych.communication
             if other.psych.privacy_keywords:
-                logger.debug("Updating privacy keywords.")
+                logger.debug("[Profile.merge] Updating privacy keywords.")
+                self.psych.privacy_keywords = other.psych.privacy_keywords
 
         if other.relations:
-            logger.debug("Replacing relations: %s → %s", self.relations, other.relations)
+            logger.debug("[Profile.merge] Replacing relations: %s → %s", self.relations, other.relations)
             self.relations = other.relations
 
     @staticmethod
     def default() -> "Profile":
-        logger.info("Creating default profile")
+        logger.info("[Profile.default] Creating default profile.")
         return Profile(
             basic=BasicInfo(
                 name="agent_default",

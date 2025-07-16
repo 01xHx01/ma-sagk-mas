@@ -149,6 +149,7 @@ async def run_central_agent(start_gui: bool = True) -> Tuple[GeneralAgent, async
                     logger.info("🛑 Termination signal processed – shutting consumer.")
                     break
 
+                payload = {}
                 if "memory_item" in item:
                     mem_item = item["memory_item"]
                     if not hasattr(mem_item, "content"):

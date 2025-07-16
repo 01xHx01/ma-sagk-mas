@@ -9,9 +9,7 @@ from typing import Any, Dict, List
 from datetime import datetime, timezone
 
 # ========== Third-Party Packages ==========
-from sentence_transformers import SentenceTransformer
 from langchain_community.vectorstores import FAISS
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
 # ========== Internal Application Modules ==========
@@ -73,20 +71,16 @@ class SemanticMemory:
             embedding,
             db_path = SEMANTICS_MEMORY_DEFAULT_CFG["semantic_db"]
     ):
-        """
-        Initialize SemanticMemory instance with FAISS backend.
-        Load existing index if present.
-        """
         self.db_path = db_path
         self.index_file = os.path.join(db_path, "index.faiss")
         self.embedding = embedding
 
         if os.path.exists(self.index_file):
             self.index = FAISS.load_local(self.db_path, self.embedding, allow_dangerous_deserialization=True)
-            logger.info(f"Loaded existing FAISS index from: {self.index_file}")
+            logger.info("[SemanticMemory] Loaded existing FAISS index from: %s", self.index_file)
         else:
             self.index = None
-            logger.info("Initialized empty SemanticMemory (no existing index).")
+            logger.info("[SemanticMemory] Initialized empty index (no existing data).")
 
     # ------------------------------------------------------------------ #
     #                       Public API Methods
@@ -97,9 +91,11 @@ class SemanticMemory:
             self,
             item: MemoryItem
     ) -> None:
+        logger.debug("[SemanticMemory] Preparing to add item: %s", item.content[:50] + ("..." if len(item.content) > 50 else ""))
+
         existing = self.query(item.content, k=1)
         if existing and existing[0]["score"] > SEMANTICS_MEMORY_DEFAULT_CFG["SIMILARITY_THRESHOLD"]:
-            logger.info(f"Skipped adding duplicate event: task_id={item.task_id}")
+            logger.info("[SemanticMemory] Skipped adding duplicate item: task_id=%s", item.task_id)
             return
 
         text = item.content
@@ -110,16 +106,14 @@ class SemanticMemory:
         if merged_meta["ts"] is None:
             merged_meta["ts"] = datetime.now(timezone.utc).isoformat()
 
-        doc = Document(page_content=text,
-                       metadata=meta)
+        doc = Document(page_content=text, metadata=meta)
 
         if self.index is None:
-            self.index = FAISS.from_documents([doc],
-                                              self.embedding)
-            logger.info(f"Created new FAISS index with first document: task_id={item.task_id}")
+            self.index = FAISS.from_documents([doc], self.embedding)
+            logger.info("[SemanticMemory] Created new FAISS index with first document: task_id=%s", item.task_id)
         else:
             self.index.add_documents([doc])
-            logger.info(f"Added document to existing FAISS index: task_id={item.task_id}")
+            logger.info("[SemanticMemory] Added document to existing index: task_id=%s", item.task_id)
 
     # ---------- retrieve ----------
     def query(
@@ -127,27 +121,18 @@ class SemanticMemory:
             query: str,
             k: int = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_QUERY_TOP_K"],
     ) -> List[Dict[str, Any]]:
-        """
-        Query top-k most similar records from semantic memory.
-        """
         if self.index is None:
+            logger.warning("[SemanticMemory] Query attempted on empty index.")
             return []
         results = self.index.similarity_search_with_score(query, k=k)
-        logger.info(f"Performed query: '{query}' | top_k={k} | results_found={len(results)}")
-        return [
-            {
-                "text": doc.page_content,
-                "metadata": doc.metadata,
-                "score": score,
-            }
-            for doc, score in results
-        ]
+        logger.info("[SemanticMemory] Query: '%s' | top_k=%d | results_found=%d", query, k, len(results))
+        return [{"text": doc.page_content, "metadata": doc.metadata, "score": score} for doc, score in results]
 
     # ---------- persistence ----------
     def flush(self) -> None:
         if self.index is not None:
             self.index.save_local(self.db_path)
-            logger.info(f"Flushed FAISS index to: {self.db_path}")
+            logger.info("[SemanticMemory] Flushed FAISS index to: %s", self.db_path)
 
 # ===================================================================
 #                             CLASS: SemanticMemoryQdrant
@@ -163,88 +148,33 @@ class SemanticMemoryQdrant:
             embedding,
             db_path=SEMANTICS_MEMORY_DEFAULT_CFG["semantic_db"]
     ):
-        """
-        Initialize SemanticMemory instance with Qdrant backend.
-        """
         self.store = QdrantStore(
             collection_name="semantic_memory_collection",
             model_name=SEMANTICS_MEMORY_DEFAULT_CFG["vector_model"],
             db_path=db_path,
             embedding=embedding
         )
-        logger.info("✅ SemanticMemoryQdrant initialized with global embedding.")
+        logger.info("[SemanticMemoryQdrant] SemanticMemoryQdrant initialized with global embedding.")
 
     # ---------- Add ----------
     def add(self, item: MemoryItem) -> None:
+        logger.debug("[SemanticMemoryQdrant] Adding item: %s", item.content[:50] + ("..." if len(item.content) > 50 else ""))
         doc = Document(page_content=item.content, metadata=_build_meta_from_item(item))
         self.store.add_documents([doc])
-        logger.info(f"Added document to QdrantStore: task_id={item.task_id}")
+        logger.info("[SemanticMemoryQdrant] Document added to Qdrant store: task_id=%s", item.task_id)
 
     # ---------- Query ----------
-    def query(self, query: str, k: int = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_QUERY_TOP_K"]) -> List[Dict[str, Any]]:
-        return self.store.query(query_text=query, k=k)
+    def query(
+            self,
+            query: str,
+            k: int = SEMANTICS_MEMORY_DEFAULT_CFG["DEFAULT_QUERY_TOP_K"]
+    ) -> List[Dict[str, Any]]:
+        logger.info("[SemanticMemoryQdrant] Query: '%s' | top_k=%d", query, k)
+        results = self.store.query(query_text=query, k=k)
+        logger.debug("[SemanticMemoryQdrant] Query returned %d results.", len(results))
+        return results
 
     # ---------- Flush ----------
     def flush(self) -> None:
         self.store.flush()
-        logger.info("Flushed QdrantStore (automatic local persistence).")
-
-def test_semantic_memory_qdrant():
-    import shutil
-    db_path = "./test_qdrant_data"
-    if os.path.exists(db_path):
-        shutil.rmtree(db_path)
-
-    model_name= "sentence-transformers/all-MiniLM-L6-v2"
-    model = SentenceTransformer(model_name, device="cuda")
-    embedding = HuggingFaceEmbeddings(model_name=model_name)
-    embedding._client = model
-    memory = SemanticMemoryQdrant(embedding)
-
-    # ---------------- Test Add ----------------
-    item = MemoryItem(
-        agent_id="test_agent",
-        task_id="test_task_001",
-        type="dialogue",
-        content="The robot successfully assembled part A onto the base frame.",
-        context="assembly_line",
-        ts=datetime.now().timestamp(),
-        meta={"importance": 0.95}
-    )
-    memory.add(item)
-    print("✅ Added first memory item.")
-
-    # ---------------- Test Add (Duplicate) ----------------
-    duplicate_item = MemoryItem(
-        agent_id="test_agent",
-        task_id="test_task_002",
-        type="dialogue",
-        content="The robot successfully assembled part A onto the base frame.",  # 相同内容
-        context="assembly_line",
-        ts=datetime.now().timestamp(),
-        meta={"importance": 0.95}
-    )
-    memory.add(duplicate_item)
-    print("✅ Attempted to add duplicate item (should skip).")
-
-    # ---------------- Test Query ----------------
-    query_text = "assembled part A"
-    results = memory.query(query=query_text, k=2)
-    print("✅ Query Results:")
-    for res in results:
-        print(f"Score: {res['score']:.4f}, Text: {res['text']}")
-
-    assert len(results) >= 1, "The query result should contain at least one record"
-
-    # ---------------- Test Flush ----------------
-    memory.flush()
-    print("✅ Flushed Qdrant collection.")
-
-    # ---------------- Clean up ----------------
-    if os.path.exists(db_path):
-        shutil.rmtree(db_path)
-    print("✅ Test completed and test Qdrant data cleaned up.")
-
-
-if __name__ == "__main__":
-    test_semantic_memory_qdrant()
+        logger.info("[SemanticMemoryQdrant] Qdrant store flushed.")

@@ -29,6 +29,11 @@ def load_prompt(file_path: str) -> str:
     return data["template"]
 
 # ===================================================================
+#                             CLASS: Agent
+# ===================================================================
+ENRICH_MEMORY_PROMPT = load_prompt("agent/enrich_memory_prompt_v1.yaml")
+
+# ===================================================================
 #                             CLASS: World model
 # ===================================================================
 STATE_UPDATE_PROMPT = load_prompt("world_model/state_update_v1.yaml")
@@ -37,13 +42,26 @@ STATE_UPDATE_PROMPT = load_prompt("world_model/state_update_v1.yaml")
 #                             CLASS: Cognition
 # ===================================================================
 
+# ========== Planning ==========
+LEAST_TO_MOST_PROMPT = load_prompt("planning/planning_least_to_most_decompose_v1.yaml")
+FEW_SHOT_PROMPT = load_prompt("planning/planning_few_shot_decompose_v1.yaml")
+COT_DECOMPOSE_PROMPT = load_prompt("planning/planning_cot_decompose_v1.yaml")
+FAST_MINIMAL_PROMPT = load_prompt("planning/planning_fast_minimal_decompose_v1.yaml")
+GOT_PROMPT = load_prompt("planning/planning_GoT_decompose_v1.yaml")
+SELF_REFINE_PROMPT = load_prompt("planning/planning_self_refine_decompose_v1.yaml")
+CONSTRAINT_DRIVEN_PROMPT = load_prompt("planning/planning_constraint_driven_decompose_v1.yaml")
+
 # ========== Learning ==========
-SHORT_TERM_REFLECTION_PROMPT = load_prompt("learning/short_term_reflection_v1.yaml")
-CORRECTION_PAYLOAD_PROMPT = load_prompt("learning/low_level_correction_payload_v1.yaml")
-MID_FAILURE_ANALYSIS_PROMPT = load_prompt("learning/mid_level_failure_analysis_v1.yaml")
-META_STRATEGY_PROMPT = load_prompt("learning/high_level_meta_strategy_v1.yaml")
-IMMEDIATE_FEWSHOT_PROMPT = load_prompt("learning/immediate_fewshot_v1.yaml")
-LONG_TERM_SUMMARY_PROMPT = load_prompt("learning/long_term_summary_v1.yaml")
+SHORT_TERM_REFLECTION_PROMPT = load_prompt("learning/learning_short_term_reflection_v1.yaml")
+CORRECTION_PAYLOAD_PROMPT = load_prompt("learning/learning_low_level_correction_payload_v1.yaml")
+MID_FAILURE_ANALYSIS_PROMPT = load_prompt("learning/learning_mid_level_failure_analysis_v1.yaml")
+META_STRATEGY_PROMPT = load_prompt("learning/learning_high_level_meta_strategy_v1.yaml")
+IMMEDIATE_FEWSHOT_PROMPT = load_prompt("learning/learning_immediate_fewshot_v1.yaml")
+LONG_TERM_SUMMARY_PROMPT = load_prompt("learning/learning_long_term_summary_v1.yaml")
+
+# ========== Reasoning ==========
+COT_REASONING_PROMPT = load_prompt("reasoning/reasoning_cot_prompt_v1.yaml")
+TOT_REASONING_PROMPT = load_prompt("reasoning/reasoning_tot_prompt_v1.yaml")
 
 # ===================================================================
 #                             Utils

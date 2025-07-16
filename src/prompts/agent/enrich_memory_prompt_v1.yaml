@@ -1,0 +1,36 @@
+template: |
+  You are a memory scoring module. Based on the following details, generate meta field scores as a JSON object.
+
+  ## Memory Content
+  {content}
+
+  ## Similar Memory Stats
+  Number of similar items: {num_similars}
+  Average similarity score: {avg_score:.3f}
+
+  ## Task Context
+  {task_context}
+
+  ## Agent Profile
+  {agent_profile}
+
+  ## Current World State
+  {world_state}
+
+  Return JSON with the following fields:
+  {{
+  "redundancy": float, 
+  "scarcity": float, 
+  "transfer": float,
+  "importance": float, 
+  "relevance": float, 
+  "entities": [...], 
+  "intent": str
+  }}
+  
+  {format_instructions}
+
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/14"

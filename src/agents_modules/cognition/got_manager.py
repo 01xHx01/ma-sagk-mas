@@ -40,9 +40,16 @@ class GraphOfThought(BaseModel):
 class GoTManager:
     def __init__(self):
         self.graph = GraphOfThought()
+        logger.info("[GoTManager] Initialized new GraphOfThought.")
 
-    def add_thought(self, content: str, parent_ids: Optional[List[str]] = None,
-                    score: float = 0.0, level: Optional[str] = None, meta: Optional[Dict] = None) -> str:
+    def add_thought(
+            self,
+            content: str,
+            parent_ids: Optional[List[str]] = None,
+            score: float = 0.0,
+            level: Optional[str] = None,
+            meta: Optional[Dict] = None
+    ) -> str:
         node_id = uuid.uuid4().hex
         node = ThoughtNode(
             node_id=node_id,
@@ -61,16 +68,22 @@ class GoTManager:
         if not parent_ids:
             self.graph.root_ids.append(node_id)
 
+        logger.info(f"[GoTManager] ✅ Added thought node: {node_id} | Score: {score:.2f} | Level: {level} | Content preview: {content[:100]}...")
         return node_id
 
     def prune_low_score(self, threshold: float = 0.1):
         to_remove = [nid for nid, node in self.graph.nodes.items() if node.score < threshold]
+        logger.info(f"[GoTManager] 🧹 Pruning nodes with score below {threshold}. Total to remove: {len(to_remove)}")
+
         for nid in to_remove:
             self._remove_subtree(nid)
+
+        logger.info(f"[GoTManager] ✅ Pruning complete. Remaining nodes: {len(self.graph.nodes)}")
 
     def _remove_subtree(self, node_id: str):
         node = self.graph.nodes.pop(node_id, None)
         if not node:
+            logger.warning(f"[GoTManager] ⚠️ Node {node_id} not found during pruning.")
             return
 
         for child_id in node.children_ids:
@@ -79,15 +92,22 @@ class GoTManager:
         if node_id in self.graph.root_ids:
             self.graph.root_ids.remove(node_id)
 
+        logger.debug(f"[GoTManager] 🗑️ Removed subtree rooted at node {node_id}")
+
     def merge_nodes(self, target_id: str, source_ids: List[str]):
         target = self.graph.nodes.get(target_id)
         if not target:
+            logger.error(f"[GoTManager] ❌ Merge failed: Target node {target_id} not found.")
             return
+
+        logger.info(f"[GoTManager] 🔗 Merging nodes into target: {target_id} | Sources: {source_ids}")
 
         for sid in source_ids:
             source = self.graph.nodes.pop(sid, None)
             if not source:
+                logger.warning(f"[GoTManager] ⚠️ Source node {sid} not found during merge. Skipping.")
                 continue
+
             target.content += f"\n[Merged from {sid}]: {source.content}"
             target.children_ids.extend(source.children_ids)
 
@@ -100,11 +120,15 @@ class GoTManager:
             if sid in self.graph.root_ids:
                 self.graph.root_ids.remove(sid)
 
+        logger.info(f"[GoTManager] ✅ Merge complete for target node {target_id}.")
+
     def export_graph(self) -> Dict:
+        logger.info("[GoTManager] 📤 Exporting graph data.")
         return self.graph.model_dump()
 
     def import_graph(self, graph_data: Dict):
         self.graph = GraphOfThought(**graph_data)
+        logger.info("[GoTManager] 📥 Imported graph data.")
 
 # ===================================================================
 #                             MAIN

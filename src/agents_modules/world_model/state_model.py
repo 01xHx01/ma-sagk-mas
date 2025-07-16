@@ -54,10 +54,10 @@ class TaskContext(BaseModel):
     entities: Optional[List[Dict[str, Any]]] = None
 
 class StateSchema(BaseModel):
-    meta: Dict[str, Any] = Field(default_factory=lambda: {"agent_name": "unknown"})
-    agent_profile: Dict[str, Any] = Field(default_factory=dict)
-    task_context: TaskContext = Field(default_factory=TaskContext)
-    environment_layout: Dict[str, Any] = Field(default_factory=dict)
+    agent_profile: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    task_context: Optional[TaskContext] = Field(default_factory=TaskContext)
+    environment_layout: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    meta: Optional[Dict[str, Any]] = Field(default_factory=dict)
 
 # ========== LLMModule Class ==========
 class LLMModule:
@@ -130,9 +130,6 @@ class StateModel:
         self.profile = profile
         self.state = StateSchema(
             agent_profile=self.profile.to_dict(),
-            meta={
-                "agent_name": profile.basic.name,
-            }
         )
         self._history = deque(maxlen=max_history)
         self.current_task_checkpoint = None
@@ -146,7 +143,6 @@ class StateModel:
     def init_from_profile(self) -> dict:
         logger.info("[StateModel.init_from_profile] Initializing state from profile.")
         self.state.agent_profile = self.profile.to_dict()
-        self.state.meta = {"agent_name": self.profile.basic.name}
 
         self.state.task_context = TaskContext(
             role=self.profile.basic.role,
@@ -215,7 +211,7 @@ class StateModel:
         logger.info("[StateModel.export_state] Exporting current state as dict.")
         return self.state.model_dump()
 
-    def _export_as_memory_item(self) -> MemoryItem:
+    def export_as_memory_item(self) -> MemoryItem:
         logger.info("[StateModel.export_as_memory_item] Exporting current state as MemoryItem.")
         return MemoryItem(
             agent_id=self.state.meta.get("agent_name", "agent"),
