@@ -15,7 +15,7 @@ import uuid
 import datetime
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from src.agents_modules.memory.unified_scenario_learning_memory import UnifiedScenarioLearningMemory
 
 def main():

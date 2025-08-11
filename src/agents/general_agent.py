@@ -1,10 +1,3 @@
-"""
-@File: general_agent$.py
-@Author: 10045
-@Date: 2025/6/26
-@Description: Brief description of this module's purpose.
-"""
-# -*- coding: utf-8 -*-
 
 # ===================================================================
 #                             IMPORTS
@@ -13,11 +6,10 @@
 # ========== Standard Library ==========
 import asyncio
 import logging
-import os
 import time
 import json
-from typing import Dict, Any, List, Annotated
-from pydantic import BaseModel, Field, ValidationError
+from typing import Annotated
+from pydantic import BaseModel, Field
 
 # ========== Third-Party Packages ==========
 from langgraph.graph import StateGraph, END
@@ -29,28 +21,76 @@ from langchain.output_parsers import PydanticOutputParser, OutputFixingParser
 from src.agents_modules.profiling import Profile
 from src.agents_modules.perception.perception import PerceptionModule
 from src.agents_modules.cognition.cognition_base import CognitionBase
-from src.agents_modules.cognition.planning import SubtaskSchema, PlanSchema
-from src.agents_modules.cognition.context_schema import ContextSchema
+from src.agents_modules.cognition.planning import PlanSchema
+from src.schemas.context_schema import ContextSchema
+from src.schemas.unified import AgentTaskIdentity
 from src.agents_modules.memory.memory_base import MemoryModule
-from src.agents_modules.memory.memory_item import MemoryItem, MsgRole
+from src.schemas.memory_item import MemoryItem, MsgRole
+from src.schemas.learning_schema import (
+    Reflection,
+)
 from src.agents_modules.action_system.action_system_base import ActionSystem
 from src.agents_modules.world_model.world_model_base import WorldModelBase
 from src.prompts.prompt_registry import (
     ENRICH_MEMORY_PROMPT,
 )
-from utils.deepseek_llm import DeepSeekLLM
-from utils.scenario_registry import ScenarioRegistry
+from src.utils.scenario_registry import ScenarioRegistry
 
 # ===================================================================
 #                   Environment & default constants
 # ===================================================================
 logger = logging.getLogger(__name__)
 
+# ====================== LangGraph AgentState ===================== #
+from typing import TypedDict, Any, Dict, List
+
+
+class AgentState(TypedDict, total=False):
+    """TypedDict schema for LangGraph state – one key == one channel.
+    Add/extend fields as your graph evolves, but keep **one value per key** rule."
+    """
+    profile_prompt: str
+    input: str
+    perception_item: Any
+    world_state: Dict[str, Any]
+    perceive_predicted_states: Dict[str, Any]
+    _route_key: str
+    status: str
+    loop_count: int
+    last_planner: str
+    planned_subtasks: List[Dict[str, Any]]
+    last_reasoner: str
+    detailed_subtasks: List[Dict[str, Any]]
+    current_detailed_subtask: Dict[str, Any]
+    decision_step: str
+    decision_params: Dict[str, Any]
+    intermediate_steps: List[Dict[str, Any]]
+    memory_context: Dict[str, Any]
+    action_result: Dict[str, Any]
+    current_subtask: Dict[str, Any]
+    current_thought: str
+
+# ================================================================= #
+
 # ===================================================================
 #                              UTILS & TYPES
 # ===================================================================
-MemoryContext   = Annotated[Dict[str, Any], "memory_context"]
-IntermediateSteps = Annotated[List[Dict[str, Any]], "intermediate_steps"]
+ProfilePrompt        = Annotated[str,              "profile_prompt"]
+DetailedSubtasks     = Annotated[List[Dict],       "detailed_subtasks"]
+CurrentDetailed      = Annotated[Dict[str,Any],    "current_detailed_subtask"]
+DecisionStep         = Annotated[str,              "decision_step"]
+DecisionParams       = Annotated[Dict[str, Any],   "decision_params"]
+Status               = Annotated[str,              "status"]
+LoopCount            = Annotated[int,              "loop_count"]
+WorldState           = Annotated[Dict[str, Any],   "world_state"]
+MemoryContext        = Annotated[Dict[str, Any],   "memory_context"]
+IntermediateSteps    = Annotated[List[Dict],       "intermediate_steps"]
+RouteKey             = Annotated[str,              "_route_key"]
+InputText            = Annotated[str,              "input"]
+PerceptionItem       = Annotated[Any,              "perception_item"]
+PerceivePredicted    = Annotated[Dict[str, Any],   "perceive_predicted_states"]
+PlannedSubtasks      = Annotated[List[Dict[str, Any]], "planned_subtasks"]
+ActionResult         = Annotated[Dict[str, Any],   "action_result"]
 
 def _extract_content(out: Any) -> str:
     return out.content if hasattr(out, "content") else str(out)
@@ -223,6 +263,11 @@ class GeneralAgent:
         launch_gui: bool = True,
         llm_temperature: float = 0.0,
         max_loops: int = 20,
+        perception: PerceptionModule = None,
+        memory: MemoryModule = None,
+        cognition: CognitionBase = None,
+        action_sys: ActionSystem = None,
+        world_model: WorldModelBase = None,
     ) -> None:
         self.input_queue: "asyncio.Queue[dict[str, Any]]" = asyncio.Queue()
         # LLMs
@@ -232,18 +277,29 @@ class GeneralAgent:
 
         # Core modules
         self.profile = profile
-        self.perception = PerceptionModule(
+        self.perception = perception or PerceptionModule(
             name=f"{profile.basic.name}_perception",
             launch_gui=launch_gui,
             input_queue=self.input_queue,
             main_loop=asyncio.get_running_loop(),
         )
-        self.memory = MemoryModule(profile=profile, llm=self.llm, use_vectors=True)
-        self.cognition = CognitionBase(llm=self.llm, profile=profile)
-        self.world_model = WorldModelBase(profile, self.llm, environment_layout)
+        self.memory = memory or MemoryModule(profile=profile, llm=self.llm, use_vectors=True)
+        self.cognition = cognition or CognitionBase(llm=self.llm, profile=profile)
+        self.world_model = world_model or WorldModelBase(
+            profile,
+            self.llm,
+            environment_layout,
+            llm_transition_extraction = True,
+        )
+
+        try:
+            self.world_model.initialize()
+            logger.info("[GeneralAgent] WorldModel initialization completed ✅")
+        except Exception as e:
+            logger.exception("[GeneralAgent] WorldModel.initialize 失败: %s", e)
 
         # Action system
-        self.action_sys = ActionSystem()
+        self.action_sys = action_sys or ActionSystem()
         self.action_sys.action_registry = self.action_sys.create_actions_from_capabilities(
             profile.basic.capabilities
         )
@@ -260,13 +316,11 @@ class GeneralAgent:
     #                         GRAPH BUILDER
     # ===============================================================
     def build_graph(self):
-        graph = StateGraph(dict)
+        graph = StateGraph(AgentState)
 
         # --------------------------- INITIALIZE ---------------------------
         async def initialize(state: Dict[str, Any]):
             self.perception.log_to_gui("[Initialize] start", channel="process")
-            # ~~~~~~ Initialize Profile ~~~~~~
-            state["profile_prompt"] = self.profile.build_system_prompt()
 
             # ~~~~~~ Initialize World Model ~~~~~~
             ws = await self.world_model.export_current_state()
@@ -274,6 +328,7 @@ class GeneralAgent:
                 "profile_prompt": self.profile.build_system_prompt(),
                 "world_state": ws,
                 "loop_count": 0,
+                "status": "initialized",
             }
 
             state.update(updates)
@@ -281,7 +336,7 @@ class GeneralAgent:
             self.perception.log_to_gui(f"[Initialize] Agent Profile:{updates['profile_prompt']}", channel="process")
             self.perception.log_to_gui(f"[Initialize] Current World State: {ws}", channel="process")
             self.perception.log_to_gui("[Initialize] end", channel="process")
-            return state
+            return updates
 
         # --------------------------- ROUTER -------------------------------
         def route_msg_role(state: Dict[str, Any]):
@@ -291,9 +346,9 @@ class GeneralAgent:
                 role = MsgRole.TASK.value
             else:
                 role = mi.msg_role.value
-            state["_route_key"] = role
+
             self.perception.log_to_gui(f"[Router] Message role: {role}", channel="process")
-            return state
+            return {"_route_key": role}
 
         # --------------------------- SKIP-PERCEIVE ------------------------
         async def skip_perceive(state: Dict[str, Any]):
@@ -313,36 +368,34 @@ class GeneralAgent:
             w_state = await self.world_model.update_state(mi)
             preds: Dict[str, Any] = {}
             for act in self.action_sys.action_registry:
-                p = await self.world_model.predict_future(
-                    w_state,
-                    act,
-                    mode="greedy",
-                    full_mode=False
+                p = self.world_model.transition_model.predict_fuzzy(
+                    current_state=self.world_model.state_model.state,
+                    action_query=act,
+                    top_k = 1
                 )
-                if p:
-                    preds[act] = p
+                if p is None:
+                    logger.info(f"[Perceive] predict_fuzzy returned None for action '{act}'")
+                    continue
+                preds[act] = p.model_dump(exclude_none=True)
 
-            state.update(
-                {
-                    "input": mi.content,
-                    "world_state": w_state,
-                    "perceive_predicted_states": preds,
-                }
-            )
+            updates = {
+                "input": mi.content,
+                "world_state": w_state,
+                "perceive_predicted_states": preds,
+            }
             self.perception.log_to_gui("[SkipPerceive] end", channel="process")
-            return state
+            return updates
 
         # --------------------------- UPDATE PROFILE ------------------------
         async def update_profile(state: Dict[str, Any]):
             self.perception.log_to_gui("[ProfileΔ] start", channel="process")
-            mi: MemoryItem = state["memory_item"]
+            mi: MemoryItem = state["perception_item"]
             delta = mi.meta.get("profile_delta", {}) if mi.meta else {}
             if delta:
                 logger.info("[ProfileΔ] Applying: %s", delta)
                 self.profile.merge(Profile(**delta))
-            state.update({"status": "done"})
             self.perception.log_to_gui("[ProfileΔ] end", channel="process")
-            return state
+            return {"status": "done"}
 
         # --------------------------- PERCEIVE ------------------------------
         async def perceive(state: Dict[str, Any]):
@@ -359,19 +412,23 @@ class GeneralAgent:
 
             preds: Dict[str, Any] = {}
             for act in self.action_sys.action_registry:
-                p = await self.world_model.predict_future(w_state, act)
-                if p:
-                    preds[act] = p
+                p = self.world_model.transition_model.predict_fuzzy(
+                    current_state=self.world_model.state_model.state,
+                    action_query=act,
+                    top_k = 1
+                )
+                if p is None:
+                    logger.info(f"[Perceive] predict_fuzzy returned None for action '{act}'")
+                    continue
+                preds[act] = p.model_dump(exclude_none=True)
 
-            state.update(
-                {
-                    "perception_item": mi,
-                    "world_state": w_state,
-                    "perceive_predicted_states": preds,
-                }
-            )
+            updates = {
+                "perception_item": mi,
+                "world_state": w_state,
+                "perceive_predicted_states": preds,
+            }
             self.perception.log_to_gui("[Perceive] end", channel="process")
-            return state
+            return updates
 
         # --------------------------- INFER SCENARIO ---------------------------
         async def infer_scenario(state: Dict[str, Any]):
@@ -487,14 +544,55 @@ class GeneralAgent:
             task_id = state["perception_item"].task_id
             goal = state["perception_item"].content
 
-            fewshots = self.cognition.immediate_mgr.select_fewshots(
-                goal,
-                top_k=1
+            # ~~~~~~ few-shot search + immediate learning ~~~~~~
+            fewshots = self.memory.query_stm_fewshots(
+                query=goal,
+                task_type="planning",
+                scenario=state.get("scenario", "default"),
+                k=1
+            ) # -> List[FewShotExample]
+            fewshots_prompt = self.cognition.learn_immediate(
+                task_type="planning",
+                strategy=state.get("last_reasoner", "cot"),
+                current_input=goal,
+                fewshots=fewshots,
             )
-            mem_ctx: MemoryContext = state.get("memory_context", {})
-            mem_ctx["fewshots"] = fewshots
+            for fs in fewshots:
+                self.memory.add_scratch(task_id, f"Fewshot: {fs}")
 
-            self.perception.log_to_gui(f"[Planning] start for task {task_id}", channel="process")
+            self.perception.log_to_gui(f"[Planning] Fewshots for current task: {fewshots}",
+                                       channel="process")
+
+            mem_ctx: MemoryContext = state.get("memory_context", {})
+            mem_ctx["fewshots"] = fewshots_prompt
+
+            predicted_paths = None
+            query_similar_transitions = None
+
+            try:
+                sim = self.world_model.transition_model.query_by_semantics(query=goal, top_k=3) or []
+                sim_list = [f"{r['action']}:{r['src']}->{r['node_id']}" for r in sim]
+                mem_ctx["wm_query_similar_transitions"] = sim_list
+                self.perception.log_to_gui(
+                    f"[Planning] WM similar transitions: {query_similar_transitions}", channel="process"
+                )
+                predicted_paths = self.world_model.transition_model.query_paths_bfs_fuzzy(
+                    self.world_model.state_model.state,
+                )
+                path_list = []
+                for pth in predicted_paths:
+                    path_list.append(" | ".join(f"{s}->{d}:{a}" for s, d, a, _ in pth))
+                mem_ctx["wm_predicted_paths"] = path_list
+                self.perception.log_to_gui(
+                    f"[Planning] WM path candidates: {predicted_paths}", channel="process"
+                )
+            except Exception as e:
+                self.perception.log_to_gui(
+                    f"[Planning] WM path query failed: {e}", channel="process"
+                )
+
+            self.perception.log_to_gui(f"[Planning] start for task {task_id}",
+                                       channel="process")
 
             ctx = dict(
                 memory_context=state.get("memory_context", {}),
@@ -557,15 +655,19 @@ class GeneralAgent:
                 channel="process"
             )
 
-            fewshots = self.cognition.immediate_mgr.select_fewshots(
-                subtask.get("description", str(subtask)),
-                top_k=1
+            fewshots = self.memory.query_stm_fewshots(
+                query=subtask.get("description", str(subtask)),
+                task_type="reasoning",
+                strategy=state.get("last_reasoner", "cot"),
+                k=1
             )
-            for fewshot in fewshots:
-                self.memory.add_scratch(
-                    task_id,
-                    f"Fewshots: {fewshot}"
-                )
+            self.cognition.learn_immediate(
+                task_type="reasoning",
+                current_input=subtask.get("description", str(subtask)),
+                fewshots=fewshots,
+            )
+            for fs in fewshots:
+                self.memory.add_scratch(task_id, f"Fewshot: {fs}")
             self.perception.log_to_gui(
                 f"[Reasoning] Fewshots for current subtask: {fewshots}",
                 channel="process"
@@ -625,23 +727,23 @@ class GeneralAgent:
             )
 
             plan_schema_dict = res["decision"]
-            detailed_subtasks = []
-            if plan_schema_dict and "subtasks" in plan_schema_dict:
-                state["detailed_subtasks"] = plan_schema_dict["subtasks"]
-            else:
-                state["detailed_subtasks"] = [{"step": subtask["step"], "params": subtask.get("params", {})}]
+            detailed_subtasks = (
+                plan_schema_dict["subtasks"]
+                if plan_schema_dict and "subtasks" in plan_schema_dict
+                else [{"step": subtask["step"], "params": subtask.get("params", {})}]
+            )
 
             existing_intermediate_steps = state.get("intermediate_steps", [])
             existing_intermediate_steps.append({
                 "thought": res["thought"],
                 "decision": res["decision"],
-                "strategy": res["strategy"],
+                "last_reasoner": res["strategy"],
                 "subtask": subtask,
             })
 
             updates = {
                 "current_subtask": subtask,
-                "strategy": res["strategy"],
+                "last_reasoner": res["strategy"],
                 "current_thought": res["thought"],
                 "decision": res["decision"],
                 "detailed_subtasks": detailed_subtasks,
@@ -655,15 +757,25 @@ class GeneralAgent:
             return state
 
         def detailed_route(state: Dict[str, Any]):
-            if not state["detailed_subtasks"]:
-                state["status"] = "done_detailed"
-            else:
-                detailed_subtask = state["detailed_subtasks"].pop(0)
-                state["current_detailed_subtask"] = detailed_subtask
-                state["decision_step"] = detailed_subtask["step"]
-                state["decision_params"] = detailed_subtask.get("params", {})
-                state["status"] = "continue_detailed"
-            return state
+            self.perception.log_to_gui("[DetailedRoute] start", channel="process")
+            ds = state.get("detailed_subtasks", [])
+            if not ds:
+                state.update({"status": "done_detailed"})
+                self.perception.log_to_gui("[DetailedRoute] no more detailed subtasks", channel="process")
+                return state
+
+            sub = ds.pop(0)
+
+            updates = {
+                "detailed_subtasks": ds,
+                "current_subtask":   sub,
+                "decision_step": sub["step"],
+                "decision_params": sub.get("params", {}),
+                "status": "continue_detailed",
+            }
+
+            self.perception.log_to_gui(f"[DetailedRoute] next step: {sub}", channel="process")
+            return updates
 
         # --------------------------- EXECUTE ACTION ------------------------
         async def execute_action(state: Dict[str, Any]):
@@ -679,15 +791,31 @@ class GeneralAgent:
                 state["action_result"] = {"primary": {"success": True}}
                 return state
 
+            prev_state = state.get("world_state")
             primary = self.action_sys.execute_action(step, params)
             state["action_result"] = {"primary": primary}
             success = primary.get("success", False)
+            if success and prev_state:
+                predicted = state.get("perceive_predicted_states", {}).get(step)
+                if predicted is not None:
+                    nxt_dict = predicted.model_dump() if hasattr(predicted, "model_dump") else predicted
+                    try:
+                        await self.world_model.update_transitions(
+                            single=(prev_state, step, nxt_dict, 1.0, 1.0),
+                            full_mode=False,
+                        )
+                        state["world_state"] = nxt_dict
+                        self.perception.log_to_gui(
+                            f"[ExecuteAction] Transition updated via WM.update_transitions", channel="process"
+                        )
+                    except Exception as e:
+                        logger.warning("[ExecuteAction] update_transitions failed: %s", e)
 
             self.perception.log_to_gui(
                 f"[ExecuteAction] {step} end → success={success}",
                 channel="process"
             )
-            return state
+            return {"action_result": {"primary": primary}}
 
         # --------------------------- FEEDBACK ---------------------------- #
         async def feedback(state: Dict[str, Any]):
@@ -695,6 +823,7 @@ class GeneralAgent:
                 "[Feedback] start",
                 channel="process"
             )
+
             primary = state["action_result"]["primary"]
             feedback_dict = {
                 "success": primary.get("success"),
@@ -714,38 +843,71 @@ class GeneralAgent:
                 agent_id=self.profile.basic.name,
             )
             fb_item.msg_role = MsgRole.FEEDBACK
-
             self.memory.add_perception(fb_item.task_id, fb_item)
             self.memory.add_to_stm(fb_item)
 
-            ctx = state.get("memory_context", {}).copy()
+            raw_mem_ctx = state.get("memory_context", {})
             scenario_value = state.get("scenario", "default")
-
             if isinstance(scenario_value, dict):
                 scenario_value = scenario_value.get("answer", "default")
 
-            ctx["scenario"] = scenario_value
-            schema = ContextSchema(**ctx, task_id=fb_item.task_id)
+            raw_mem_ctx["scenario"] = scenario_value
+            cleaned_mem_ctx: Dict[str, list] = {}
+            for key, val in raw_mem_ctx.items():
+                # Wrap non-list in list
+                if not isinstance(val, list):
+                    items = [val]
+                else:
+                    items = val
+                # Convert all items to strings
+                str_items: list = []
+                for item in items:
+                    if isinstance(item, str):
+                        str_items.append(item)
+                    else:
+                        try:
+                            str_items.append(json.dumps(item, ensure_ascii=False))
+                        except Exception:
+                            str_items.append(str(item))
+                cleaned_mem_ctx[key] = str_items
+
+            identity = AgentTaskIdentity(
+                agent_id=self.profile.basic.name,
+                task_id=fb_item.task_id,
+                task_type="generic",
+                scenario=scenario_value,
+            )
+            schema = ContextSchema(
+                identity=identity,
+                memory_context=cleaned_mem_ctx,
+            )
             self.cognition.learn_task_feedback(
                 feedback=feedback_dict,
                 context=schema,
                 agent_id=self.profile.basic.name,
-                strategy=state.get("strategy"),
-                planner_name=getattr(self.cognition, "_last_planner", None),
+                reasoner_name=state.get("last_reasoner", "default"),
+                planner_name=state.get("last_planner", "default"),
             )
             self.perception.log_to_gui("[Feedback] end", channel="process")
-            return state
+            return {}
 
         # --------------------------- SHORT-TERM LEARN -----------------------
         async def short_term_learn(state: Dict[str, Any]):
-            self.perception.log_to_gui("[ShortTermLearn] start", channel="process")
-            mi = state["perception_item"]
-            action_full = dict(
-                state["current_subtask"], result=state["action_result"]["primary"]
-            )
-            ctx = state.get("memory_context", {}).copy()
+            """
+            Run short-term learning based on the current reasoning cycle.
+            Includes reflection, correction, and few-shot generation.
+            """
+            self.perception.log_to_gui("[ShortTermLearn] 🚀 Start short-term learning", channel="process")
 
-            # Fix a scenario
+            # ---------- 1. State unpack ----------
+            mi = state["perception_item"]
+            action_full = dict(state["current_subtask"], result=state["action_result"]["primary"])
+            ctx = state.get("memory_context", {}).copy()
+            for k in ["scenario", "fewshots", "wm_query_similar_transitions", "wm_predicted_paths"]:
+                if k in ctx and not isinstance(ctx[k], list):
+                    ctx[k] = [ctx[k]]
+
+            # ---------- 2. Fix scenario ----------
             scenario = ctx.get("scenario", "default")
             if isinstance(scenario, dict):
                 scenario = scenario.get("answer", "default")
@@ -753,122 +915,143 @@ class GeneralAgent:
                 scenario = [scenario]
             ctx["scenario"] = scenario if isinstance(scenario, list) else [str(scenario)]
 
-            # Fix procedure
-            procedure_list = ctx.get("procedure", [])
-            fixed_procedure = []
-            for item in procedure_list:
-                if isinstance(item, dict) and "text" in item:
-                    fixed_procedure.append(item["text"])
-                else:
-                    fixed_procedure.append(str(item))
-            ctx["procedure"] = fixed_procedure
+            # ---------- 3. Fix procedure list ----------
+            raw_procedure = ctx.get("procedure", [])
+            ctx["procedure"] = [
+                item["text"] if isinstance(item, dict) and "text" in item else str(item)
+                for item in raw_procedure
+            ]
 
-            # Fix wm_history
+            # ---------- 4. Fix wm_history ----------
             wm_history = ctx.get("wm_history")
-            if isinstance(wm_history, str):
-                ctx["wm_history"] = [wm_history]
-            elif wm_history is None:
-                ctx["wm_history"] = []
+            ctx["wm_history"] = [wm_history] if isinstance(wm_history, str) else wm_history or []
 
-            # ✅ Fix reasoning_chain
+            # ---------- 5. Reasoning chain extraction ----------
             reasoning_chain = [
                 s["thought"].final_answer if hasattr(s["thought"], "final_answer") else str(s["thought"])
                 for s in state.get("intermediate_steps", [])
             ]
 
+            # ---------- 6. Build context ----------
+            identity = AgentTaskIdentity(
+                agent_id=self.profile.basic.name,
+                task_id=mi.task_id,
+                task_type=getattr(mi, "type", "generic"),
+                scenario=state.get("scenario", "default"),
+            )
+
             ctx_schema = ContextSchema(
+                identity=identity,
                 memory_context=ctx,
                 predicted_states=state.get("predicted_states", {}),
-                task_id=mi.task_id,
-                current_subtask=state["current_subtask"],
+                current_subtask=state.get("current_subtask", {}),
                 reasoning_chain=reasoning_chain,
             )
 
-            low_learning_output, low_correction_payload = self.cognition.learn_short_term(
-                thought=state["current_thought"],
-                action=action_full,
-                result=state["action_result"]["primary"],
-                level= "low",
-                context=ctx_schema,
-                strategy=state["strategy"],
-                task_id=mi.task_id,
-                agent_id=self.profile.basic.name,
-                used_reasoner_name=state["strategy"],
-            )
-            self.perception.log_to_gui(
-                f"[ShortTermLearn] Learning output:{low_learning_output}, "
-                f"Correction payload:{low_correction_payload}",
-                channel="process"
-            )
+            # ---------- 7. Learning output handler ----------
+            async def _handle_learning_output(learning_out: dict):
+                # -- 7.1 World Model Updates --
+                for payload in learning_out.get("wm_update", []) or []:
+                    try:
+                        await self.world_model.correct_model(payload)
+                        logger.info("[ShortTermLearn] ✅ World model updated")
+                    except Exception as e:
+                        logger.error(f"[ShortTermLearn] ❌ WM update failed: {e}")
 
-            mid_learning_output, mid_correction_payload = self.cognition.learn_short_term(
-                thought=state["current_thought"],
-                action=action_full,
-                result=state["action_result"]["primary"],
-                level= "mid",
-                context=ctx_schema,
-                strategy=state["strategy"],
-                task_id=mi.task_id,
-                agent_id=self.profile.basic.name,
-                used_reasoner_name=state["decision"],
-            )
-            self.perception.log_to_gui(
-                f"[ShortTermLearn] Learning output:{mid_learning_output}, "
-                f"Correction payload:{mid_correction_payload}",
-                channel="process"
-            )
+                # -- 7.2 Few-shot Generation from Reflections --
+                def _mk_reflection(src, tgt_label):
+                    return Reflection(
+                        level="mid",
+                        target="strategy",
+                        details=src["issue"],
+                        suggestion=src["suggestion"],
+                        update_target=tgt_label,
+                    )
 
-            high_learning_output, high_correction_payload = self.cognition.learn_short_term(
-                thought=state["current_thought"],
-                action=action_full,
-                result=state["action_result"]["primary"],
-                level= "high",
-                context=ctx_schema,
-                strategy=state["strategy"],
-                task_id=mi.task_id,
-                agent_id=self.profile.basic.name,
-                used_reasoner_name=state["decision"],
-            )
-            self.perception.log_to_gui(
-                f"[ShortTermLearn] Learning output:{high_learning_output}, "
-                f"Correction payload:{high_correction_payload}",
-                channel="process"
-            )
-            low_reflection = low_learning_output.get("reflection_layer", "")
-            mid_reflection = mid_learning_output.get("reflection_layer", "")
-            high_reflection = high_learning_output.get("reflection_layer", "")
+                for key, tgt in (
+                        ("reasoning_reflection", "reasoner"),
+                        ("planning_reflection", "planner")
+                ):
+                    ref_dict = learning_out.get(key)
+                    if not ref_dict:
+                        continue
 
-            full_reflection = "\n\n".join([
-                f"[Low-level Reflection]\n{low_reflection}" if low_reflection else "",
-                f"[Mid-level Reflection]\n{mid_reflection}" if mid_reflection else "",
-                f"[High-level Reflection]\n{high_reflection}" if high_reflection else ""
-            ]).strip()
+                    try:
+                        reflection = _mk_reflection(ref_dict, tgt)
+                        fewshot = self.cognition.convert_reflection_to_fewshot(
+                            reflection=reflection,
+                            task_type=getattr(mi, "type", "generic"),
+                            strategy=state.get("strategy", "cot"),
+                            scenario=scenario,
+                            task_id=mi.task_id,
+                        )
+                        self.memory.add_fewshot_to_stm(fewshot, mi.task_id)
 
-            state["last_reflection"] = full_reflection
+                        logger.info(f"[ShortTermLearn] ✅ Few-shot stored ({key})")
+                        self.perception.log_to_gui(
+                            f"[ShortTermLearn] Few-shot stored ({key}) ✅",
+                            channel="process"
+                        )
+                    except Exception as e:
+                        logger.warning(f"[ShortTermLearn] ⚠️ Few-shot generation failed: {e}")
 
-            self.perception.log_to_gui("[ShortTermLearn] end", channel="process")
+            # ---------- 8. Run short-term learning (multi-level) ----------
+            for level in ("low", "mid"):
+                out, correction = self.cognition.learn_short_term(
+                    task_goal=mi.content,
+                    thought=state["current_thought"],
+                    action=action_full,
+                    result=state["action_result"]["primary"],
+                    level=level,
+                    context=ctx_schema,
+                    task_id=mi.task_id,
+                    agent_id=self.profile.basic.name,
+                    used_reasoner_name=state.get("last_reasoner", "cot"),
+                    used_planner_name=state.get("last_planner", "least_to_most"),
+                )
+
+                self.perception.log_to_gui(
+                    f"[ShortTermLearn] level={level} output={out}, correction={correction}",
+                    channel="process"
+                )
+                logger.debug(f"[ShortTermLearn] 📘 Output at level={level}: {out}")
+                await _handle_learning_output(out)
+
+            # ---------- 9. Reflection summary ----------
+            ref_parts = []
+            for tag in ("planning_reflection", "reasoning_reflection"):
+                refs = out.get(tag)
+                if refs:
+                    ref_parts.append(f"[{tag}]\nIssue: {refs['issue']}\nSuggestion: {refs['suggestion']}")
+            state["last_reflection"] = "\n\n".join(ref_parts)
+
+            # ---------- 10. Finalize ----------
+            self.perception.log_to_gui("[ShortTermLearn] 🏁 End short-term learning", channel="process")
+            logger.info("[ShortTermLearn] ✅ Completed for task_id=%s", mi.task_id)
+
             return state
 
         # ------------------------ META-STRATEGY TUNING -----------------------
         async def meta_tuning(state: Dict[str, Any]):
             self.perception.log_to_gui("[MetaTuning] start", channel="process")
             success = state["action_result"]["primary"].get("success", False)
-            reward = 1.0 if success else 0.2
+            reward_r = 1.0 if success else -1.0
+            reward_p = 1.0 if success else -1.0
 
             try:
                 self.cognition.update_meta_strategy(
                     planner_name=getattr(
                         self.cognition, "_last_planner", "default_planner"
                     ),
-                    planner_reward=reward,
+                    planner_reward=reward_p,
                     reasoner_name=getattr(
                         self.cognition, "_last_strategy", "default_reasoner"
                     ),
-                    reasoner_reward=reward,
+                    reasoner_reward=reward_r,
                     reflection_meta={"steps": state.get("intermediate_steps", [])},
                 )
                 logger.info(
-                    "[MetaTuning] Planner/Reasoner weights updated (r=%.1f)", reward
+                    "[MetaTuning] Planner/Reasoner weights updated (r=%.1f,p=%.1f)", reward_r, reward_p
                 )
             except Exception as e:
                 logger.error("[MetaTuning] update_meta_strategy failed: %s", e)
@@ -877,37 +1060,29 @@ class GeneralAgent:
             return state
 
         # ----------------------- REFLECTION EVOLVE --------------------------
-        async def reflection_evolve(state: Dict[str, Any]):
+        async def long_term_learn(state: Dict[str, Any]):
             """Drain reflection pool → long-term learning → procedural memory store."""
-            self.perception.log_to_gui("[ReflectionEvolve] start", channel="process")
-            reflections = self.memory.drain_reflections()
-            if not reflections:
+            self.perception.log_to_gui("[LongTermLearn] start", channel="process")
+            short_term_memory = self.memory.drain_short_term_memory()
+            if not short_term_memory:
                 return state
 
             mi = state["perception_item"]
-            episodes = [r for r in reflections]
+            episodes = [r for r in short_term_memory]
             ltm_out = self.cognition.learn_long_term(
                 episodes=episodes,
                 task_id=mi.task_id,
                 agent_id=self.profile.basic.name,
             )
 
-            proc_steps = ltm_out.get("procedural_steps", [])
-            if proc_steps:
-                proc_meta = {
-                    "name": f"proc_{mi.task_id}",
-                    "description": "Procedure auto-derived from long-term reflections",
-                    "task_id": mi.task_id,
-                    "source": "long_term_learning",
-                }
-                try:
-                    self.memory.add_to_procedural(proc_meta, proc_steps)
-                    logger.info("[Reflection] ✅ %d procedural steps stored", len(proc_steps))
-                except Exception as e:
-                    logger.error("[Reflection] storing procedure failed: %s", e)
+            try:
+                self.memory.add_to_procedural(ltm_out)
+                logger.info("[LongTermLearn] ✅ %d procedural steps stored", len(ltm_out))
+            except Exception as e:
+                logger.error("[LongTermLearn] storing procedure failed: %s", e)
 
-            logger.info("[Reflection] %d reflections migrated to LTM", len(reflections))
-            self.perception.log_to_gui("[ReflectionEvolve] end", channel="process")
+            logger.info("[LongTermLearn] %d reflections migrated to LTM", len(short_term_memory))
+            self.perception.log_to_gui("[LongTermLearn] end", channel="process")
             return state
 
         # --------------------------- DECISION -------------------------------
@@ -963,7 +1138,7 @@ class GeneralAgent:
         graph.add_node("feedback", feedback)
         graph.add_node("short_term_learn", short_term_learn)
         graph.add_node("meta_tuning", meta_tuning)
-        graph.add_node("reflection_evolve", reflection_evolve)
+        graph.add_node("long_term_learn", long_term_learn)
         graph.add_node("decision", decision)
 
         # Entry & role routing
@@ -1007,8 +1182,8 @@ class GeneralAgent:
         graph.add_edge("execute_action", "feedback")
         graph.add_edge("feedback", "short_term_learn")
         graph.add_edge("short_term_learn", "meta_tuning")
-        graph.add_edge("meta_tuning", "reflection_evolve")
-        graph.add_edge("reflection_evolve", "decision")
+        graph.add_edge("meta_tuning", "long_term_learn")
+        graph.add_edge("long_term_learn", "decision")
 
         graph.add_edge("update_profile", "decision")
 

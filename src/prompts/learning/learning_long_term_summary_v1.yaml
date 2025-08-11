@@ -5,48 +5,47 @@ template: |
   {trajectory}
 
   ## Goal
-  Provide a concise summary, suggested meta-strategy, and procedural steps for future improvement.
+  Summarize this trajectory into:
+  1. summary_text: a concise summary for long-term memory
+  2. meta_strategy_suggestion: strategy-level feedback for reasoning and planning
+  3. procedural_steps: reusable procedural knowledge in structured form
 
-  ## IMPORTANT
-  Return ONLY a valid JSON object matching the schema below.
-  - Top-level fields must include "summary_text", "meta_strategy_suggestion", and "procedural_steps".
-  - Field "meta_strategy_suggestion" must contain "details", "suggestion", and "meta_advice".
-  - Field "meta_advice" must contain "reasoner_feedback" (list of objects), "planner_feedback" (list of objects), and "notes".
-  - For reasoner_feedback and planner_feedback, return array of objects with "name" (string) and "suggested_reward" (float).
-  - Do not include any markdown or explanation text outside the JSON object.
-
-  Example of correct JSON:
+  ## OUTPUT FORMAT (strict JSON only!)
   {{
-    "summary_text": "Summarize the episodes concisely.",
+    "summary_text": "...",
     "meta_strategy_suggestion": {{
-      "details": "Detailed analysis of the meta-strategy.",
-      "suggestion": "High-level suggestion for future improvement.",
+      "details": "...",
+      "suggestion": "...",
       "meta_advice": {{
-        "reasoner_feedback": [
-          {{"name": "cot", "suggested_reward": 0.1}},
-          {{"name": "tot", "suggested_reward": -0.1}}
-        ],
-        "planner_feedback": [
-          {{"name": "least_to_most", "suggested_reward": 0.2}},
-          {{"name": "cot_decomp", "suggested_reward": -0.05}}
-        ],
-        "notes": "Optional notes for future adjustments."
+        "reasoner_feedback": [{{"name": "...", "suggested_reward": 0.1}}],
+        "planner_feedback": [{{"name": "...", "suggested_reward": 0.2}}],
+        "notes": "..."
       }}
     }},
     "procedural_steps": [
       {{
-        "task_id": "example_task_id",
-        "strategy": "example_strategy",
-        "errors": "example_errors",
+        "procedure_meta": {{
+          "name": "string",
+          "goal": "string",
+          "tags": ["..."],
+          "context": "string",
+          "task_id": "string",
+          "version": "v1"
+        }},
         "steps": [
           {{
-            "task_definition": "Define specific step.",
-            "response": "How to address this step."
+            "name": "string",
+            "description": "string",
+            "tool": "string",
+            "args": {{ ... }},
+            "conditions": {{ ... }}
           }}
         ]
       }}
     ]
   }}
+
+  DO NOT return markdown or text outside the JSON object.
 
   {format_instructions}
 

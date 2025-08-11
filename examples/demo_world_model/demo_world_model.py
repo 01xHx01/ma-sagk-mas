@@ -24,7 +24,7 @@ from src.agents_modules.profiling import (
     RiskTolerance,
     CommunicationStyle
 )
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from src.agents_modules.world_model.world_model_base import WorldModelBase
 from config import ENVIRONMENT_LAYOUT
 

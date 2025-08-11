@@ -12,7 +12,6 @@
 from __future__ import annotations
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Iterator
 
@@ -25,9 +24,9 @@ from langchain_core.runnables.history import RunnableWithMessageHistory
 from langchain.memory import ConversationSummaryBufferMemory
 
 # ========== Internal Application Modules ==========
-from .memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from src.agents_modules.profiling import Profile
-from config import ENV, LOG_DIR, WORKING_MEMORY_DEFAULT_CFG
+from config import ENV, WORKING_MEMORY_DEFAULT_CFG
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

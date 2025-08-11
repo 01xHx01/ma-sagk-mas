@@ -5,7 +5,7 @@
 # ========== Standard Library ==========
 import uuid
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Any
 
 logger = logging.getLogger(__name__)
 # ========== Third-Party Packages ==========
@@ -78,6 +78,33 @@ class ReflectionPool:
                 )
             ],
         )
+
+    def add_fewshot(
+            self,
+            content: str,
+            meta: Dict[str, Any],
+    ):
+        """
+        Add a few-shot entry into the reflection pool with type = 'fewshot'.
+        """
+        vector = self.embedding_model.encode(content, normalize_embeddings=True).tolist()
+        point_id = uuid.uuid4().hex
+        payload = {
+            "type": "fewshot",
+            "content": content,
+            **meta,
+        }
+        self.client.upsert(
+            collection_name=self.collection_name,
+            points=[
+                models.PointStruct(
+                    id=point_id,
+                    vector=vector,
+                    payload=payload
+                )
+            ]
+        )
+        logger.info(f"[ReflectionPool] ✅ Few-shot added to pool with meta: {meta}")
 
     def retrieve(
             self,

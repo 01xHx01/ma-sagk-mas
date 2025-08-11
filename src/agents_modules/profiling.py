@@ -6,6 +6,7 @@
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 from typing import List
+from types import MappingProxyType
 
 # ===================================================================
 # ENVIRONMENT & INITIALIZATION
@@ -16,6 +17,16 @@ logger = logging.getLogger(__name__)
 # ===================================================================
 # UTILS
 # ===================================================================
+def _json_safe(o):
+    if isinstance(o, MappingProxyType):
+        return dict(o)
+    if isinstance(o, Enum):
+        return o.name
+    if isinstance(o, dict):
+        return {k: _json_safe(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_json_safe(v) for v in o]
+    return o
 
 # ========== BasicInfo ==========
 @dataclass

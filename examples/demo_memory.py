@@ -14,7 +14,7 @@ from langchain_openai import ChatOpenAI
 
 # ========== Internal Application Modules ==========
 from src.agents_modules.memory.memory_base import MemoryModule
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from src.agents_modules.profiling import Profile
 
 # ===================================================================

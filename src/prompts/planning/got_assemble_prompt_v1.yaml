@@ -1,0 +1,79 @@
+template: |
+  You are an expert project planner.
+  
+  Here is an example for final output:
+  {{
+    "subtasks": [
+      {{
+        "description": "Query product defect statistics from the manufacturing database.",
+        "estimated_steps": 2,
+        "dependencies": [],
+        "step": "tool_use",
+        "params": {{
+          "tool": "sql_query",
+          "params": {{
+            "params": "SELECT * FROM defects WHERE timestamp >= NOW() - INTERVAL 7 DAY"
+          }}
+        }}
+      }},
+      {{
+        "description": "Analyze the defect pattern over time and assess root causes.",
+        "estimated_steps": 3,
+        "dependencies": ["Query product defect statistics from the manufacturing database."],
+        "step": "deep_reasoning",
+        "params": {{
+          "strategy": "cot",
+          "input": "Analyze the increase in defect rate and suggest root causes."
+        }}
+      }},
+      {{
+        "description": "Generate final root cause summary and recommended actions.",
+        "estimated_steps": 1,
+        "dependencies": ["Analyze the defect pattern over time and assess root causes."],
+        "step": "final_assemble",
+        "params": {{
+          "input": "Summarize findings and suggest corrective actions."
+        }}
+      }}
+    ]
+  }}
+  ######################
+  # CONTEXT
+  ######################
+  {context_summary}
+  
+  ######################
+  # RAW SUBTASKS (JSON list)
+  ######################
+  {raw_subtasks}
+  
+  ######################
+  # WHAT YOU MUST DO
+  ######################
+  1. **Cluster and order** the subtasks into a logical execution sequence.  
+  2. **Prune** any subtask that is    
+     • a near-duplicate, **or**     
+     • has an estimated value < 0.30.  
+  3. For every remaining subtask, ensure each field satisfies **SubtaskSchema**:  
+     • description — concise, executable sentence.  
+     • estimated_steps — integer 1 – 10.  
+     • step — one of "tool_use" | "deep_reasoning" | "primitive_reasoning" | "final_assemble".  
+       - "tool_use" → invoke an external tool (specify tool name and parameters in `params`).  
+       - "deep_reasoning" → a pure reasoning task that can be fully solved in a single reasoning pass.  
+       - "primitive_reasoning" → an intermediate reasoning task **needing further detailed reasoning** (e.g., to refine parameters or break work into atomic actions while respecting the agent’s action space).  
+       - "final_assemble" → integrate previous results into the final deliverable.  
+     • dependencies — only other `description` strings from this list.  
+     • params must be not empty
+     • meta — may be empty if nothing special is needed.
+  
+  ######################
+  # OUTPUT FORMAT
+  ######################
+  Return **valid JSON** with exactly one top-level key `subtasks`, whose value is a list of objects that follow the schema.  
+  No extra keys, prose, or Markdown.  
+  {format_instructions}
+
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/8/4"

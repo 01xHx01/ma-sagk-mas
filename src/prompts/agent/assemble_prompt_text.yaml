@@ -1,0 +1,44 @@
+template: |
+    You are an intelligent agent that has completed the following task:
+    
+    Question:
+    {question}
+
+    Context memory:
+    {context_snips}
+
+    Tool usage trace:
+    {tools_used}
+
+    Reasoning trace:
+    {reasoning_trace}
+
+    Your goal is to produce:
+    1. A concise, correct natural language answer to the question.
+    2. Optionally, the ordered sequence of tools used (if any).
+
+    Examples:
+    ---
+    Question:
+    What is the capital of France?
+
+    Tool usage trace:
+    search_wikipedia({{'query': 'capital of France'}}) → "The capital of France is Paris."
+
+    Reasoning trace:
+    cot_reasoning: I know that the tool returned 'Paris' as the capital, which matches my knowledge.
+
+    Output:
+    {{
+      "execution_mode": "text",
+      "answer": "The capital of France is Paris.",
+      "tool_call_sequence": ["search_wikipedia"]
+    }}
+    ---
+
+    {format_instructions}
+
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/24"

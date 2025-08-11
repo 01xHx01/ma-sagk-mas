@@ -19,17 +19,17 @@ except ImportError:  # fallback for a community edition
 
 # ========== Internal Application Modules ==========
 from .gate_config_manager import GateConfigManager
-from .memory_item import MemoryItem
 from .memory_filter import MemoryFilter
 from .procedural_memory import ProceduralMemory
 from .unified_scenario_learning_memory import UnifiedScenarioLearningMemory
 from .semantic_memory import SemanticMemory, SemanticMemoryQdrant
 from .short_term_memory import ShortTermMemory
 from .working_memory import WorkingMemory
+from src.schemas.memory_item import MemoryItem
+from src.schemas.learning_schema import FewShotExample
 from src.agents_modules.profiling import Profile
 from config import (
     BASE_DIR,
-    LOG_DIR,
 )
 
 # ===================================================================
@@ -55,8 +55,10 @@ class MemoryModule:
             profile: Optional[Profile] = None,
             llm=None,
             use_vectors: bool = False,
+            namespace: str = "",
             model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ) -> None:
+        self.ns = namespace.lower().strip() + "_" if namespace else ""
         # ~~~~~~ General config ~~~~~~
         self.agent_id = profile.basic.name
         self.profile = profile
@@ -86,6 +88,9 @@ class MemoryModule:
 
         logger.info("[MemoryModule] Initialized for agent: %s", self.agent_id)
 
+    def _pref(self, raw: str) -> str:
+        return f"{self.ns}{raw}"
+
     # ------------------------------------------------------------------ #
     #                      Initialization
     # ------------------------------------------------------------------ #
@@ -97,7 +102,6 @@ class MemoryModule:
             privacy_threshold=filter_params["privacy_threshold"],
             sensitive_keywords=filter_params["privacy_keywords"]
         )
-        self.stm.set_filter(filter_obj)
         logger.info("[MemoryModule] Memory filter initialized.")
 
     # ------------------------------------------------------------------ #
@@ -181,10 +185,24 @@ class MemoryModule:
         else:
             return "\n".join(slice_)
 
-    def add_dialogue(self, task_id: str, role: str, content: str):
+    def add_dialogue(
+            self,
+            task_id: str,
+            role: str,
+            content: str,
+            tags: Optional[List[str]] = None,
+            category: Optional[str] = None,
+            priority: Optional[str] = None,
+    ):
         logger.debug("[MemoryModule] Adding dialogue to task %s: [%s] %s", task_id, role, content)
         wm = self.get_working_memory(task_id)
-        wm.add_dialogue(role, content)
+        wm.add_dialogue(
+            role,
+            content,
+            tags = tags,
+            category = category,
+            priority = priority,
+        )
 
     def add_scratch(self, task_id: str, content: str):
         logger.debug("[MemoryModule] Adding scratchpad to task %s: %s", task_id, content)
@@ -222,12 +240,17 @@ class MemoryModule:
         traj, formatted = self.stm.finalize_task(task_id)
         logger.info("[MemoryModule] Task %s finalized, trajectory size: %d", task_id, len(traj))
         return traj, formatted
+
     # ------------------------------------------------------------------ #
     #                          STM
     # ------------------------------------------------------------------ #
     def add_to_stm(self, item: MemoryItem) -> int:
         logger.debug("[MemoryModule] Adding item to STM: %s", item)
         return self.stm.add(item)
+
+    def add_fewshot_to_stm(self, example: FewShotExample, task_id: str):
+        logger.debug("[MemoryModule] Adding fewshot to STM: %s", example)
+        return self.stm.add_fewshot(example, task_id, self.profile)
 
     def add_reflection_to_stm(self, reflection: MemoryItem):
         logger.debug("[MemoryModule] Adding reflection to STM: %s", reflection)
@@ -243,9 +266,10 @@ class MemoryModule:
         else:
             self.semantic.add(item)
 
-    def add_to_procedural(self, meta: Dict[str, Any], steps: List[Dict[str, Any]]) -> str:
-        logger.debug("[MemoryModule] Adding procedural memory: meta=%s, steps=%d", meta, len(steps))
-        return self.procedure.add_procedure(meta, steps)
+    def add_to_procedural(self, ltm_learning_output) -> List[str]:
+        logger.debug("[MemoryModule] Adding procedural memory blocks: %d",
+                     len(ltm_learning_output.procedural_steps))
+        return self.procedure.store_or_evolve_procedure_from_output(ltm_learning_output)
 
     def evolve_procedure(self, base_name: str, meta: Dict[str, Any], steps: List[Dict[str, Any]]) -> str:
         logger.debug("[MemoryModule] Evolving procedure: base=%s, meta=%s", base_name, meta)
@@ -263,23 +287,45 @@ class MemoryModule:
         logger.debug("[MemoryModule] Adding triple: scenario=%s, text=%s, obs_id=%s", scenario_name, text, observation_id)
         self.learning.add(text, scenario_name, observation_id)
 
-    def drain_reflections(self, max_items: int = 100) -> List[MemoryItem]:
+    def drain_short_term_memory(self, max_items: int = 100) -> List[MemoryItem]:
         logger.info("[MemoryModule] Draining reflections, max_items=%d", max_items)
-        items = self.stm.gate_to_reflection_pool()
-        for itm in items[:max_items]:
-            self.add_to_semantic(itm)
-            self.add_to_learning(itm.task_id, itm.content, itm.context or "default")
+        items = self.stm.gate_to_long_term_memory(k=max_items)
         logger.info("[MemoryModule] Drained and routed %d items to LTM.", len(items[:max_items]))
-        return items[:max_items]
+        return items
 
     # ------------------------------------------------------------------ #
     #                            Query Interfaces
     # ------------------------------------------------------------------ #
-    def query_stm(self, query: str, top_k: int = 3) -> List[str]:
-        logger.info("[MemoryModule] Querying semantic memory: '%s' (top_k=%d)", query, top_k)
-        results = self.stm.query(query, k=top_k)
-        logger.debug("[MemoryModule] Semantic query returned %d results", len(results))
+    def query_stm(
+            self,
+            query: str,
+            top_k: int = 3,
+            meta_filter: Optional[Dict[str, Any]] = None
+    ) -> List[str]:
+        logger.info("[MemoryModule] Querying short-term memory: '%s' (top_k=%d)", query, top_k)
+        results = self.stm.query(query, k=top_k, meta_filter=meta_filter)
+        logger.debug("[MemoryModule] Short-term memory query returned %d results", len(results))
         return [m["text"] for m in results]
+
+    def query_stm_fewshots(
+            self,
+            query: str,
+            task_type: str,
+            strategy: Optional[str] = None,
+            scenario: Optional[str] = None,
+            k: int = 3
+    ) -> List[FewShotExample]:
+        if not hasattr(self.stm, "query_fewshots"):
+            logger.error("[MemoryModule] STM module does not implement query_fewshots.")
+            return []
+
+        return self.stm.query_fewshots(
+            query=query,
+            task_type=task_type,
+            strategy=strategy,
+            scenario=scenario,
+            k=k
+        )
 
     def query_semantic(self, query: str, top_k: int = 3) -> List[str]:
         logger.info("[MemoryModule] Querying semantic memory: '%s' (top_k=%d)", query, top_k)
@@ -365,3 +411,8 @@ class MemoryModule:
         for wm in self.wm_pool.values():
             wm.clear()
         logger.info("[MemoryModule] Shutdown complete.")
+
+    def close(self):
+        logger.info("[MemoryModule] Qdrant Closing.")
+        self.semantic_qdrant.store.close()
+        self.procedure.semantic_store.close()

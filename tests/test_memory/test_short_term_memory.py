@@ -10,13 +10,15 @@
 
 # ========== Standard Library ==========
 import pytest
+import time
 
 # ========== Third-Party Packages ==========
 from sentence_transformers import SentenceTransformer
 from langchain_huggingface import HuggingFaceEmbeddings
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
+from src.schemas.learning_schema import FewShotExample
 from src.agents_modules.memory.short_term_memory import ShortTermMemory
 
 # ===================================================================
@@ -88,6 +90,44 @@ def test_reflection_and_decay(stm_instance):
     # Force decay and verify it runs without error
     stm_instance.forget()
     assert True, "Forget executed without error"
+
+def test_store_and_query_fewshot(stm_instance):
+    fewshot = FewShotExample(
+        task_type="assembly",
+        strategy="react",
+        example_input="The arm was misaligned during insertion.",
+        example_output="Adjusted the approach angle by 15 degrees.",
+        context_hint="Misalignment in precision assembly step",
+        correction_note="Check alignment tolerance before applying pressure.",
+        scenario="shift_A"
+    )
+
+    # Store a few-shot example
+    stm_instance.add_fewshot(fewshot, task_id="task_fewshot_001")
+
+    # Wait a bit for async vector indexing
+    time.sleep(1)
+
+    # Query by similarity + metadata
+    results = stm_instance.query_fewshots(
+        query="Misaligned part during robotic insertion.",
+        task_type="assembly",
+        strategy="react",
+        scenario="shift_A",
+        k=3
+    )
+
+    assert isinstance(results, list), "Few-shot retrieval should return a list"
+    assert any("Adjusted the approach angle" in fs.example_output for fs in results), "Expected few-shot output not found"
+
+    print("\n🔎 Retrieved FewShotExample(s):")
+    for i, fs in enumerate(results):
+        print(f"\n--- Example {i+1} ---")
+        print(f"Input     : {fs.example_input}")
+        print(f"Output    : {fs.example_output}")
+        if fs.correction_note:
+            print(f"Correction: {fs.correction_note}")
+        print(f"TaskType  : {fs.task_type}, Strategy: {fs.strategy}, Scenario: {fs.scenario}")
 
 if __name__ == "__main__":
     pytest.main([__file__])

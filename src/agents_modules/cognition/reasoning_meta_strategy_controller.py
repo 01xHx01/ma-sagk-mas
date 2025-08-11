@@ -45,7 +45,7 @@ def compute_structured_industrial_reward(
 
     # Efficiency reward
     cycle = feedback.get('cycle_time', 100.0)
-    R_eff = max(0, (120 - cycle) / 120)
+    R_eff = max(0, (120 - cycle) / 120) # 120: Refer to the maximum permissible cycle time
 
     # Energy reward
     energy = feedback.get('energy_consumption', 50.0)
@@ -126,7 +126,8 @@ class ReasoningStrategyMetaController(BaseStrategyController):
         logger.info(f"[ReasoningStrategyMetaController] on_result called for '{strategy}' with reward: {reward}")
         self.update_reward(strategy, reward)
 
-    def compute_task_feedback_score(self, feedback: dict) -> float:
+    @staticmethod
+    def compute_task_feedback_score(feedback: dict) -> float:
         """Extract a numeric score from task‑level feedback dict."""
         logger.debug(f"[ReasoningStrategyMetaController] Computing task feedback score from: {feedback}")
         cfg = load_reward_config()

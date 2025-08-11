@@ -17,8 +17,8 @@ from typing import Dict, Any
 import torch
 
 # ========== Internal Application Modules ==========
-from utils.minilm_encoder import encode_text
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.utils.minilm_encoder import encode_text
+from src.schemas.memory_item import MemoryItem
 
 # ===================================================================
 #                             UTILS & TYPES

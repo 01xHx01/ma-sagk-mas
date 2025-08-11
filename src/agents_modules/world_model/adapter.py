@@ -12,16 +12,18 @@
 
 # ========== Standard Library ==========
 import json
+import time
+from typing import Optional, Dict, List, Union, Any
 from pydantic import BaseModel, Field
 
 # ========== Third-Party Packages ==========
 import networkx as nx
-from langchain.output_parsers import PydanticOutputParser
+from langchain.output_parsers import PydanticOutputParser,OutputFixingParser
 from langchain.prompts import PromptTemplate
 from neo4j import GraphDatabase
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from config import COGNITION_ADAPTER_PROMPT, ENV
 
 # ===================================================================
@@ -40,16 +42,34 @@ NEO4J_PASSWORD=ENV["NEO4J_PASSWORD"]
 
 # ========== Define Pydantic schema ==========
 class AdjustTransition(BaseModel):
-    adjust_type: str = Field(description="Type of adjustment: probability, reward, or disable")
-    value: float = Field(description="Adjustment value")
+    adjust_type: Optional[str] = Field(
+        default=None,
+        description="probability | reward | disable"
+    )
+    value: Optional[float] = Field(
+        default=None,
+        description="Adjustment value if adjust_transition is True",
+    )
 
 class MetaInfo(BaseModel):
-    source_state: dict
-    target_state: dict
+    source_state: dict = Field(default_factory=dict)
+    target_state: dict = Field(default_factory=dict)
 
 class CognitionReflection(BaseModel):
-    adjust_transition: AdjustTransition
-    meta: MetaInfo
+    level: str | None = None
+    target: str | None = None
+    details: str | None = None
+    suggestion: str | None = None
+
+    adjust_transition: AdjustTransition | bool = Field(
+        default=False,
+        description="If bool: whether to adjust; "
+                    "if object: concrete adjustment instruction"
+    )
+    meta: MetaInfo = Field(
+        default_factory=MetaInfo,
+        description="Source/target states for this correction"
+    )
 
 # ========== CognitionAdapter ==========
 class CognitionAdapter:
@@ -58,23 +78,32 @@ class CognitionAdapter:
 
     @staticmethod
     def convert_reflection_to_correction(
-            reflection_item: MemoryItem,
+            reflection_item: Union[MemoryItem, dict],
             llm
     ) -> dict:
         logger.info("[CognitionAdapter.convert_reflection_to_correction] Converting reflection to correction using LLM.")
 
-        if reflection_item.type != "reflection":
-            logger.warning("[CognitionAdapter.convert_reflection_to_correction] Invalid item type, expected 'reflection'.")
+        if isinstance(reflection_item, MemoryItem):
+            if reflection_item.type != "reflection":
+                logger.warning("[CognitionAdapter.convert_reflection_to_correction] Invalid item type, expected 'reflection'.")
+                return {}
+
+            try:
+                data = json.loads(reflection_item.content)
+            except Exception as e:
+                logger.error(f"[CognitionAdapter.convert_reflection_to_correction] Failed to parse reflection content: {e}")
+                return {}
+        elif isinstance(reflection_item, dict):
+            data = reflection_item
+        else:
+            logger.warning("[CognitionAdapter] Unsupported reflection object: %s",type(reflection_item))
             return {}
 
-        try:
-            data = json.loads(reflection_item.content)
-        except Exception as e:
-            logger.error(f"[CognitionAdapter.convert_reflection_to_correction] Failed to parse reflection content: {e}")
-            return {}
+        max_attempts = 3
+        backoff_base = 2.0
 
-        parser = PydanticOutputParser(pydantic_object=CognitionReflection)
-
+        base_parser = PydanticOutputParser(pydantic_object=CognitionReflection)
+        parser = OutputFixingParser.from_llm(parser=base_parser, llm=llm)
         prompt_template = COGNITION_ADAPTER_PROMPT
         prompt = PromptTemplate(
             template=prompt_template,
@@ -84,15 +113,26 @@ class CognitionAdapter:
 
         full_prompt = prompt.format_prompt(reflection=json.dumps(data, ensure_ascii=False)).to_string()
 
-        try:
-            llm_output = llm.invoke(full_prompt)
-            raw_text = llm_output.content if hasattr(llm_output, "content") else llm_output
-            parsed = parser.parse(raw_text)
-            logger.info("[CognitionAdapter.convert_reflection_to_correction] Conversion successful.")
-            return parsed.model_dump()
-        except Exception as e:
-            logger.error(f"[CognitionAdapter.convert_reflection_to_correction] LLM or parser failed: {e}")
-            return {}
+        for attempt in range(1, max_attempts + 1):
+            try:
+                llm_output = llm.invoke(full_prompt)
+                raw_text = llm_output.content if hasattr(llm_output, "content") else str(llm_output)
+                parsed = parser.parse(raw_text)
+                logger.info("[CognitionAdapter] Parsed reflection on attempt %d/%d", attempt, max_attempts)
+                return parsed.model_dump()
+            except Exception as e:
+                last_err = e
+                logger.warning(
+                    "[CognitionAdapter] Attempt %d/%d failed: %s", attempt, max_attempts, e
+                )
+                if attempt < max_attempts:
+                    time.sleep(backoff_base ** attempt)
+                else:
+                    logger.error("[CognitionAdapter] All attempts exhausted. Giving up.")
+
+        if last_err:
+            logger.error("[CognitionAdapter] Final error: %s", last_err)
+        return {}
 
 # ===================================================================
 #                             CLASS: MemoryAdapter
@@ -110,46 +150,74 @@ class MemoryAdapter:
                                            auth=(NEO4J_USER, NEO4J_PASSWORD))
 
     def save_to_neo4j(self, transition_model):
-        logger.info("[MemoryAdapter.save_to_neo4j] Saving TransitionModel graph to Neo4j.")
-
+        ns = transition_model.ns
+        logger.info(
+            "[MemoryAdapter.save_to_neo4j] Persisting TransitionModel under namespace '%s'…",
+            ns,
+        )
         if not self.driver:
             logger.warning("[MemoryAdapter.save_to_neo4j] Neo4j driver not configured.")
             return
 
         with self.driver.session() as session:
-            for node_id in transition_model.graph.nodes:
-                node_data = transition_model.graph.nodes[node_id]
-                session.run("""
-                    MERGE (n:State {id: $id})
-                    SET n += $props
-                """, id=node_id, props=node_data)
+            # Ensure uniqueness for (id, ns)
+            session.run(
+                "CREATE CONSTRAINT IF NOT EXISTS FOR (n:State) REQUIRE (n.id, n.ns) IS UNIQUE"
+            )
 
+            # ------------------- Nodes -------------------
+            for node_id in transition_model.graph.nodes:
+                props = dict(transition_model.graph.nodes[node_id])
+                props["ns"] = ns
+                session.run(
+                    "MERGE (n:State {id: $id, ns: $ns})\nSET n += $props",
+                    id=node_id,
+                    ns=ns,
+                    props=props,
+                )
+
+            # ------------------- Edges -------------------
             for source, target, edge_data in transition_model.graph.edges(data=True):
                 action = edge_data.get("action")
-                metadata = edge_data.get("metadata", {}).copy()
-                if "action" in metadata:
-                    metadata.pop("action")
-                session.run("""
-                    MATCH (a:State {id: $source_id}), (b:State {id: $target_id})
-                    MERGE (a)-[r:TRANSITION {action: $action}]->(b)
-                    SET r += $props
-                """, source_id=source, target_id=target, action=action, props=edge_data.get("metadata", {}))
+                props: Dict[str, Any] = edge_data.get("metadata", {}).copy()
+                props.pop("action", None)
+                props.pop("ns", None)
+                props["ns"] = ns
+
+                session.run(
+                    """
+                    MATCH (a:State {id: $source_id, ns: $ns}), (b:State {id: $target_id, ns: $ns})
+                    MERGE (a)-[r:TRANSITION {action: $action, ns: $ns}]->(b)
+                    SET   r += $props
+                    """,
+                    source_id=source,
+                    target_id=target,
+                    action=action,
+                    ns=ns,
+                    props=props,
+                )
 
         logger.info("[MemoryAdapter.save_to_neo4j] TransitionModel graph saved successfully.")
 
-
     def load_from_neo4j(self, transition_model):
-        logger.info("[MemoryAdapter.load_from_neo4j] Loading TransitionModel graph from Neo4j.")
+        ns = transition_model.ns
+        logger.info(
+            "[MemoryAdapter.load_from_neo4j] Loading TransitionModel graph from namespace '%s'…",
+            ns,
+        )
 
         if not self.driver:
             logger.warning("[MemoryAdapter.load_from_neo4j] Neo4j driver not configured.")
             return
 
         with self.driver.session() as session:
-            result = session.run("""
-                MATCH (a:State)-[r:TRANSITION]->(b:State)
+            result = session.run(
+                """
+                MATCH (a:State {ns: $ns})-[r:TRANSITION {ns: $ns}]->(b:State {ns: $ns})
                 RETURN a, b, r
-            """)
+                """,
+                ns=ns,
+            )
 
             graph = nx.DiGraph()
             state_id_map = {}
@@ -162,10 +230,13 @@ class MemoryAdapter:
                 source_id = a["id"]
                 target_id = b["id"]
 
-                graph.add_node(source_id, **dict(a))
-                graph.add_node(target_id, **dict(b))
+                node_a_props = {k: v for k, v in dict(a).items() if k != "ns"}
+                node_b_props = {k: v for k, v in dict(b).items() if k != "ns"}
+                edge_meta = {k: v for k, v in dict(r).items() if k not in ("action", "ns")}
 
-                graph.add_edge(source_id, target_id, action=r.get("action"), metadata=dict(r))
+                graph.add_node(source_id, **node_a_props)
+                graph.add_node(target_id, **node_b_props)
+                graph.add_edge(source_id, target_id, action=r.get("action"), metadata=edge_meta)
 
                 if source_id not in state_id_map and "state_json" in a:
                     state_id_map[source_id] = a["state_json"]

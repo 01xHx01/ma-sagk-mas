@@ -1,54 +1,97 @@
 template: |
-  You are a professional planning decomposition assistant. Please generate a detailed subtask plan based on the following information:
-
+  You are a professional planning decomposition assistant. Your task is to generate a detailed subtask plan based on the goal and contextual constraints.
+  {profile}
+  
   ## TASK
   Goal: {goal}
   
-  ## CONSTRAINTS
-  Choose the action `step` strictly from the list below; **DO NOT invent new steps**.
+  ## AVAILABLE ACTIONS
+  Your task is to construct a plan using three high-level actions. Please follow these steps:
+  
+  First, choose high-level action categories from the following list as step:
+  tool_use
+  deep_reasoning
+  primitive_reasoning
+  
+  Next, for selected high-level action, choose one or more corresponding low-level actions from within that category as params. 
+  For example:
+  If you chose tool_use, you may select from: type_letter, echo.
+  If you chose deep_reasoning, possible options include: cot, tot, dspy_verify, etc.
+  
+  Similarly, primitive_reasoning includes many of the same methods as deep reasoning, but used in a non-iterative fashion.
+  
+  Important constraints:
+  Sub-actions must belong to the selected high-level category.
+  type_letter and echo are strictly limited to the tool_use category.
+  Your selection of steps should work together to solve a coherent task.
+  
+
   {steps_block}
   
-  Constraints: {constraints}
-
-  ## CONTEXT
-
-  ### Memory Context
-  Here are some memories of similar scenes in the past:
-  {memory_context}
-
-  ### Predicted World States
-  The following are the possible states of different actions:
-  {predicted_states}
-
-  ## OUTPUT FORMAT
-  Please strictly return a JSON object containing a single key "subtasks", whose value is an array of subtasks. Each subtask should include:
-  - description: Description of the subtask
-  - estimated_steps: Estimated number of steps (integer)
-  - dependencies: Dependencies on other subtasks (array of subtask indices or names)
-  - step: Name of the step to be called, must be one of the allowed steps
-  - params: Parameter object required for this step
+  ## CONSTRAINTS
+  {constraints}
   
-  Example output format:
-    {{
+  ## CONTEXT
+  
+  ### Memory Context
+  These are past memories that may guide the planning:
+  {memory_context}
+  
+  ### Predicted World States
+  The following are possible state transitions from the world model:
+  {predicted_states}
+  
+  ## OUTPUT FORMAT
+  
+  Please strictly return a JSON object with a single key: `"subtasks"`.
+  
+  Each subtask must be an object with the following fields:
+  - `description`: human-readable summary
+  - `estimated_steps`: integer estimate
+  - `dependencies`: array of other subtask names it depends on
+  - `step`: one of: `"tool_use"`, `"deep_reasoning"`, `"primitive_reasoning"`, `"final_assemble"`
+  - `params`: a dict specifying tool or strategy
+  
+  ### Example
+  {{
     "subtasks": [
       {{
-        "description": "...",
-        "estimated_steps": 3,
+        "description": "Query database for active users",
+        "estimated_steps": 2,
         "dependencies": [],
-        "step": "analyze_data",
-        "params": {{}}
+        "step": "tool_use",
+        "params": {{
+          "tool": "sql_query",
+          "params": {{"params": "SELECT * FROM users WHERE active=1"}}
+        }}
+      }},
+      {{
+        "description": "Reason about user behavior patterns",
+        "estimated_steps": 3,
+        "dependencies": ["tool_use"],
+        "step": "deep_reasoning",
+        "params": {{
+          "params": "Analyze behavior of active users"
+        }}
+      }},
+      {{
+        "description": "Assemble final recommendation from insights",
+        "estimated_steps": 1,
+        "dependencies": ["deep_reasoning"],
+        "step": "final_assemble",
+        "params": {{
+          "params": "Generate product recommendation based on reasoning"
+        }}
       }}
     ]
   }}
   
   {format_instructions}
-
-  Remember: Only return JSON. Each subtask must include fields: 
-  - description, 
-  - estimated_steps, 
-  - dependencies, 
-  - step, 
-  - params
+  
+  IMPORTANT:
+  - Only return valid JSON.
+  - Each subtask must conform to the schema.
+  - No missing `params`, no invented `step` names.
 
 metadata:
   author: "10045"

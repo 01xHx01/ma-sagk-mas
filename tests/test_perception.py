@@ -15,7 +15,7 @@ import time
 
 # ========== Internal Application Modules ==========
 from src.agents_modules.perception.perception import PerceptionModule
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 
 # ===================================================================
 #                             MAIN

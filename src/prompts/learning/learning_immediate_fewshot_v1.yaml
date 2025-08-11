@@ -1,13 +1,37 @@
 template: |
-  # Immediate Few-shot Creation
+  # Immediate Few-shot Construction
 
-  ## Reflection
+  You are the **Immediate Learning Module** of an Industrial LLM Agent.
+
+  ## Task
+  Given a structured reflection from a past task execution,
+  extract reusable, generalizable elements to form a high-quality few-shot example.
+
+  ## Context Information
+  - Task Type: {task_type}
+  - Strategy Used (optional): {strategy}
+  - Scenario : {scenario}
+
+  ## Reflection Content
   {reflection}
 
-  ## Goal
-  Generate a concise, reusable few-shot example based on this reflection.
+  ## Instruction
+  Based on the reflection above and the known task/strategy context,
+  produce a JSON object following the structure below:
 
   {format_instructions}
+
+  ## Guidelines
+  - **example_input**: Summarize the original situation or mistake that triggered reflection.
+  - **example_output**: Provide the corrected or improved response/output.
+  - **context_hint**: Abstract description of relevant background or conditions.
+  - **correction_note**: Concise suggestion or insight derived from the reflection.
+
+  ## Notes:
+  - Be generalizable but realistic.
+  - Avoid copy-pasting exact task phrasing.
+  - Assume future LLM agents will use this example to guide their next action.
+  - The output must be a valid JSON.
 
 metadata:
   author: "cognition_team"

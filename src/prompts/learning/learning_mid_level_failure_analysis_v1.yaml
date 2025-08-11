@@ -1,26 +1,31 @@
 template: |
-  # Mid-level Failure Analysis
+  You are a cognitive reflection assistant.
 
-  ## Task Type: {task_type}
-  ## Strategy: {strategy}
+  Analyze the reasoning and planning process to identify what went wrong and how it could be improved.
 
-  Thought: {thought}
-  Action: {action}
-  Result: {result}
+  Task Type: {task_type} 
+  Context snips: {context_snips}
+  Reasoner Strategy: {reasoner}  
+  Planner Strategy: {planner}  
+  Input: {input}  
+  Generated plan: {plan}
+  Thought: {thought}  
+  Result: {result}  
+  Error: {error}  
 
-  ## Goal
-  Analyze the failure chain and provide alternative paths with corrections.
-
-  ## IMPORTANT
-  Return **ONLY** a strict JSON object in this structure, no extra text.
+  Provide feedback in the following format:
 
   {{
-    "failure_chain": [
-      {{"reason": "Why the first failure happened", "correction": "Suggested fix or alternative"}},
-      {{"reason": "Why the second failure happened", "correction": "Suggested fix or alternative"}}
-    ],
-    "suggested_strategy": "Strategy to try next",
-    "meta_advice": "High-level advice for future improvements"
+    "mode": "short_term",
+    "reasoning_reflection": {{
+      "issue": "The reasoning step skipped logical justification for action choice",
+      "suggestion": "Force the agent to justify each sub-decision in the chain-of-thought"
+    }},
+    "planning_reflection": {{
+      "issue": "Subtasks were not ordered correctly according to dependencies",
+      "suggestion": "Incorporate precondition analysis when generating the plan"
+    }},
+    "notes": "Reflected on flawed reasoning and plan ordering"
   }}
 
   {format_instructions}

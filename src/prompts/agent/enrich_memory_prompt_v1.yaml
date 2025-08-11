@@ -1,5 +1,6 @@
 template: |
-  You are a memory scoring module. Based on the following details, generate meta field scores as a JSON object.
+  You are a memory scoring module. Based on the following details, 
+  generate meta field scores as a JSON object.
 
   ## Memory Content
   {content}

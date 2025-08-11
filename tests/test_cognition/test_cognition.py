@@ -9,12 +9,11 @@
 # ===================================================================
 #                             IMPORTS
 # ===================================================================
-import json
 import pytest
 
 from src.agents_modules.cognition.cognition_base import CognitionBase
-from src.agents_modules.cognition.context_schema import ContextSchema
-from utils.deepseek_llm import DeepSeekLLM
+from src.schemas.context_schema import ContextSchema
+from src.utils import DeepSeekLLM
 
 # ===================================================================
 #                              UTILS & TYPES

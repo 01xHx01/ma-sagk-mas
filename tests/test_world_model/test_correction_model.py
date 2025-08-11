@@ -18,11 +18,12 @@ from src.agents_modules.world_model.transition_model import TransitionModel
 from src.agents_modules.world_model.correction_model import CorrectionModel
 from src.agents_modules.world_model.event_bus import EventBus
 from src.agents_modules.world_model.state_model import StateSchema
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from src.agents_modules.world_model.adapter import CognitionReflection, AdjustTransition, MetaInfo
 from src.agents_modules.world_model.state_model import TaskContext
-from utils.deepseek_llm import DeepSeekLLM
-from config import ENVIRONMENT_LAYOUT
+from src.utils import DeepSeekLLM
+
+
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
 # ===================================================================

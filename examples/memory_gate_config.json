@@ -1,0 +1,17 @@
+{
+  "profiles": {
+    "null": {
+      "lambda": [
+        0.65
+      ],
+      "forget_threshold": 0.7
+    },
+    "null": {
+      "lambda": [
+        0.65
+      ],
+      "forget_threshold": 0.7
+    }
+  },
+  "active": null
+}

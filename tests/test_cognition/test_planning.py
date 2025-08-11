@@ -20,7 +20,7 @@ from langchain_openai import ChatOpenAI
 from src.agents_modules.cognition.planning  import (
     build_planner,
 )
-from utils.deepseek_llm import DeepSeekLLM
+from src.utils import DeepSeekLLM
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

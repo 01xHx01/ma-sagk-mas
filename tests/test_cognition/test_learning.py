@@ -11,17 +11,14 @@
 # ===================================================================
 
 # ========== Standard Library ==========
-import time
 import json
 import pytest
-from types import SimpleNamespace
 
 # ========== Third-Party Packages ==========
-from langchain_openai import ChatOpenAI
 
 # ========== Internal Application Modules ==========
-from utils.deepseek_llm import DeepSeekLLM
-from src.agents_modules.memory.memory_item import MemoryItem, MsgRole
+from src.utils import DeepSeekLLM
+from src.schemas.memory_item import MemoryItem, MsgRole
 from src.agents_modules.cognition.learning import ImmediateLearningManager, MultiTierLearning, MetaAdvice, MetaStrategyAdviceSchema
 
 # ===================================================================

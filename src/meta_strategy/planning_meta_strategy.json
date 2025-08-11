@@ -1,12 +1,12 @@
 {
   "default": {
-    "least_to_most": 1.4928401145157688,
-    "few_shot": 0.7968513257974763,
-    "cot_decomp": 0.11998550414634584,
-    "fast_minimal": 0.6590530562548143,
-    "got": 0.9702989999999999,
-    "self_refine": 0.9702989999999999,
-    "constraint": 0.9702989999999999
+    "least_to_most": 0,
+    "few_shot": 1.0,
+    "cot_decomp": 1.0,
+    "fast_minimal": 0.0,
+    "got": 1.0,
+    "self_refine": 1.0,
+    "constraint": 0.0
   },
   "bottle_sorting": {
     "least_to_most": 1.6006373279735797,
@@ -16,5 +16,41 @@
     "got": 0.9095583546412883,
     "self_refine": 0.8600583546412883,
     "constraint": 0.8600583546412883
+  },
+  "langchain_benchmarks": {
+    "least_to_most": 4.039383517641809,
+    "few_shot": 0.0,
+    "cot_decomp": 0.0,
+    "fast_minimal": 0.0,
+    "got": 0.0,
+    "self_refine": 0.0,
+    "constraint": 0.0
+  },
+  "My_Joghurt": {
+    "least_to_most": 0.0,
+    "few_shot": 0.0,
+    "cot_decomp": 0.0099,
+    "fast_minimal": 0.0,
+    "got": 0.0,
+    "self_refine": 0.0,
+    "constraint": 0.0
+  },
+  "gsm8k_reasoning": {
+    "least_to_most": 0.0,
+    "few_shot": 0.0096059601,
+    "cot_decomp": 0.0099,
+    "fast_minimal": 0.0,
+    "got": 0.009801,
+    "self_refine": 0.009509900499,
+    "constraint": 0.0
+  },
+  "gsm8k": {
+    "least_to_most": 0.0,
+    "few_shot": 0.00970299,
+    "cot_decomp": 0.00842943193383927,
+    "fast_minimal": 0.0,
+    "got": 0.0099,
+    "self_refine": 0.02113843949702165,
+    "constraint": 0.0
   }
 }

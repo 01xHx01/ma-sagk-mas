@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 # ========== Internal Application Modules ==========
 from src.agents_modules.memory.semantic_memory import SemanticMemory
-from src.agents_modules.memory.memory_item import EventRecord
+from src.schemas.memory_item import EventRecord
 
 # ===================================================================
 #                             MAIN

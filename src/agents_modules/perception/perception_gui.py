@@ -27,7 +27,7 @@ from concurrent.futures import CancelledError
 from PIL import Image, ImageDraw
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.memory.memory_item import MemoryItem, MsgRole
+from src.schemas.memory_item import MemoryItem, MsgRole
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -100,9 +100,46 @@ class PerceptionGUI:
 
         self.build_ui()
         self.apply_dark_theme()
+        self._poll_reviews = True
+        threading.Thread(target=self._poll_review_requests, daemon=True).start()
 
         if pystray:
             threading.Thread(target=self.create_tray_icon, daemon=True).start()
+
+    def _poll_review_requests(self):
+        while self._poll_reviews:
+            try:
+                payload = asyncio.run(self.perception.review_queue.get())
+                self.root.after(0, lambda p=payload: self._open_review_dialog(p))
+            except Exception as e:
+                logger.error("Review poll error: %s", e)
+                time.sleep(0.5)
+
+    def _open_review_dialog(self, payload: dict):
+        win = tk.Toplevel(self.root)
+        win.title(f"Human Review – {payload['id']}")
+        txt = tk.Text(win, width=100, height=30)
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", json.dumps(payload["raw"], indent=2))
+
+        def approve():
+            try:
+                edited = json.loads(txt.get("1.0", "end"))
+            except json.JSONDecodeError:
+                messagebox.showerror("JSON Error", "Please provide valid JSON.")
+                return
+            decision = edited
+            self.perception.resolve_review(payload["id"], decision)
+            self.log_output(f"[HUMAN REVIEW] approved {payload['id']}", target="human_review")
+            win.destroy()
+
+        def reject():
+            self.perception.resolve_review(payload["id"], payload["raw"])  # 或者给 agent 一个拒绝标志
+            self.log_output(f"[HUMAN REVIEW] rejected {payload['id']}, fallback raw", target="human_review")
+            win.destroy()
+
+        ttk.Button(win, text="Approve & Send", command=approve).pack(side="left", padx=5, pady=5)
+        ttk.Button(win, text="Reject", command=reject).pack(side="right", padx=5, pady=5)
 
     def build_ui(self):
         # ---------- Window and grid ----------
@@ -196,15 +233,15 @@ class PerceptionGUI:
         for i in range(3):
             output_frame.columnconfigure(i, weight=1)
 
-        ttk.Label(output_frame, text="Output:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        ttk.Label(output_frame, text="Log:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
         self.output_display = tk.Text(output_frame, height=30, width=40, state="disabled")
         self.output_display.grid(row=1, column=0, sticky="nsew", padx=5, pady=5)
 
-        ttk.Label(output_frame, text="Thoughts:").grid(row=0, column=1, sticky="w", padx=5, pady=5)
+        ttk.Label(output_frame, text="HUMAN_REVIEW:").grid(row=0, column=1, sticky="w", padx=5, pady=5)
         self.thought_display = tk.Text(output_frame, height=30, width=40, state="disabled")
         self.thought_display.grid(row=1, column=1, sticky="nsew", padx=5, pady=5)
 
-        ttk.Label(output_frame, text="Workflow:").grid(row=0, column=2, sticky="w", padx=5, pady=5)
+        ttk.Label(output_frame, text="THOUGHT:").grid(row=0, column=2, sticky="w", padx=5, pady=5)
         self.decision_display = tk.Text(output_frame, height=30, width=40, state="disabled")
         self.decision_display.grid(row=1, column=2, sticky="nsew", padx=5, pady=5)
 
@@ -305,6 +342,25 @@ class PerceptionGUI:
             task_id = self.select_task()
             if not task_id:
                 return
+            try:
+                fb_meta = json.loads(content)
+            except json.JSONDecodeError:
+                fb_meta = {"notes": content}
+
+            mem = MemoryItem(
+                agent_id="GUI",
+                source="human",
+                msg_role=MsgRole.FEEDBACK,
+                task_id=task_id,
+                type="feedback",
+                content="external_feedback",
+                meta=fb_meta | {"priority": priority},
+                ts=time.time()
+            )  # type: ignore
+            dispatch_memory_item(mem, self.perception.input_queue, getattr(self.perception, 'loop', None))
+            self.log_output(f"[{datetime.datetime.now().isoformat()}] [FEEDBACK→{task_id}] sent", target="log")
+            self.text_input.delete("1.0", "end")
+            return
 
         if role == MsgRole.PROFILE_ADJUST.value:
             delta_json = simpledialog.askstring("Profile Δ", "Enter profile_delta JSON:")
@@ -485,8 +541,8 @@ class PerceptionGUI:
     def log_output(self, message: str, target: str = "log"):
         widget_map = {
             "log": self.output_display,
-            "thought": self.thought_display,
-            "process": self.decision_display,
+            "human_review": self.thought_display,
+            "thought": self.decision_display,
         }
         widget = widget_map.get(target)
         if widget is None:

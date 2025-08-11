@@ -13,7 +13,6 @@
 # ========== Standard Library ==========
 import logging
 import json
-import time
 from typing import Optional, Dict, List
 
 # ========== Third-Party Packages ==========
@@ -22,9 +21,9 @@ from neo4j_graphrag.generation import GraphRAG
 from neo4j_graphrag.retrievers import VectorRetriever
 
 # ========== Internal Application Modules ==========
-from .memory_item import MemoryItem
-from utils.neo4j_store import Neo4jStore
-from config import ENV, LOG_DIR, LEARNING_MEMORY_DEFAULT_CFG, SCENARIO_MEMORY_DEFAULT_CFG
+from src.schemas.memory_item import MemoryItem
+from src.utils.neo4j_store import Neo4jStore
+from config import ENV, SCENARIO_MEMORY_DEFAULT_CFG
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -54,16 +53,38 @@ class UnifiedScenarioLearningMemory:
         logger.info("[UnifiedScenarioLearningMemory] ✅ UnifiedScenarioLearningMemory initialized with Neo4jStore.")
 
     def add(self, text: str, scenario_name: str, observation_id: Optional[str] = None):
-        """Extract triples from a text and store them in Neo4j."""
+        """Extract triples from a text and store them as nodes and relations in Neo4j."""
         logger.info("[UnifiedScenarioLearningMemory] Extracting triples from text: %s...", text[:100])
 
-        prompt = (
-            "Please extract (subject, relation, object) triples from the following text, "
-            "and return ONLY a JSON list. "
-            "Each triple should be in the format: {\"head\": ..., \"relation\": ..., \"tail\": ...}\n\n"
-            f"{text}\n\n"
-            "Example output: [{\"head\": \"robot\", \"relation\": \"moves_to\", \"tail\": \"assembly area\"}]"
-        )
+        prompt = f"""
+            You are a triple extractor. Extract (subject, relation, object) triples from the following symbolic graph input.
+            
+            ➡️ Format Rule:
+            Each line follows this structure:
+                [subject] ↦ [relation] ↦ [object]
+            
+            📌 Definitions:
+            - Subject and Object are **entities** (like Z1, ENTRY, OUTLET_LEFT, or literal values like "[0,0]").
+            - Relation describes a semantic link or property (like `type`, `has_entry_point`, `position_xy_mm`).
+            
+            ⚠️ Output Format:
+            - Return ONLY a JSON array of triples. No extra text.
+            - Each triple must follow this format: 
+              {{ "head": ..., "relation": ..., "tail": ... }}
+            
+            ✅ Example Input:
+                Z1 ↦ has_entry_point ↦ ENTRY
+                Z1 ↦ description ↦ "BottleFeedArea"
+            
+            ✅ Example Output:
+            [
+              {{ "head": "Z1", "relation": "has_entry_point", "tail": "ENTRY" }},
+              {{ "head": "Z1", "relation": "description", "tail": "BottleFeedArea" }}
+            ]
+                
+            f"Input text:\n{text}\n\n"
+
+        """
 
         raw_resp = self.llm.invoke(prompt)
         text_content = raw_resp.content if hasattr(raw_resp, "content") else str(raw_resp)
@@ -74,7 +95,9 @@ class UnifiedScenarioLearningMemory:
         try:
             triples_json = json.loads(text_content)
             triples = [
-                (t.get("head", "").strip(), t.get("relation", "").strip(), t.get("tail", "").strip())
+                (str(t.get("head", "")).strip(),
+                 str(t.get("relation", "")).strip(),
+                 str(t.get("tail", "")).strip())
                 for t in triples_json
                 if t.get("head") and t.get("relation") and t.get("tail")
             ]
@@ -87,18 +110,45 @@ class UnifiedScenarioLearningMemory:
             return
 
         for head, rel, tail in triples:
-            node_props = {
+            head_id = self.store.add_node_with_embedding(
+                {
+                    "name": head,
+                    "context": scenario_name,
+                    "description": f"Entity: {head}"
+                },
+                scenario_name
+            )
+
+            tail_id = self.store.add_node_with_embedding(
+                {
+                    "name": tail,
+                    "context": scenario_name,
+                    "description": f"Entity: {tail}"
+                },
+                scenario_name
+            )
+
+            if not head_id or not tail_id:
+                logger.warning(
+                    f"[UnifiedScenarioLearningMemory] Failed to create head/tail nodes for triple: {head} - {rel} - {tail}")
+                continue
+
+            self.store.add_relation(head_id, tail_id, rel)
+
+            triple_node_id = self.store.add_node_with_embedding({
                 "name": f"{head}_{rel}_{tail}",
                 "description": f"{head} {rel} {tail}",
                 "context": scenario_name,
                 "relation": rel
-            }
-            node_id = self.store.add_node_with_embedding(node_props)
+            })
 
-            if observation_id:
-                self.store.add_relation(observation_id, node_id, "MENTIONS")
+            if observation_id and triple_node_id:
+                self.store.add_relation(observation_id, triple_node_id, "MENTIONS")
+            else:
+                self.store.add_relation(head_id,triple_node_id, "MENTIONS")
+                self.store.add_relation(triple_node_id, tail_id, "MENTIONS")
 
-            logger.info("[UnifiedScenarioLearningMemory] Inserted triple node: %s", node_props["description"])
+            logger.info("[UnifiedScenarioLearningMemory] Stored triple: %s → %s → %s", head, rel, tail)
 
     def add_observation(self, item: MemoryItem, scenario_name: str) -> str:
         """Add an observation node and link it to the scenario."""
@@ -150,7 +200,7 @@ class UnifiedScenarioLearningMemory:
                     "top_k": top_k,
                 }
             )
-            logger.info("[UnifiedScenarioLearningMemory] Retrieved %d similar observation(s).", len(records))
+            logger.info("[UnifiedScenarioLearningMemory] Retrieved %d similar observation(s).", len(result))
             return result.data()
 
     def query(self, task_hint: str, k: int = 3) -> Dict:

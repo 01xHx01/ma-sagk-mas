@@ -9,7 +9,6 @@ from pathlib import Path
 # ========== Third-Party Packages ==========
 from langchain.prompts import PromptTemplate
 from langchain.schema import AIMessage, HumanMessage, SystemMessage
-from langchain_community.vectorstores.duckdb import SIMILARITY_ALIAS
 
 # ===================================================================
 #                             Environment Settings
@@ -106,24 +105,486 @@ CHECK_POINT_DIR = WORLD_MODEL_ROOT / "checkpoints"
 CHECK_POINT_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_TRANSITION_GRAPH_PATH = WORLD_MODEL_ROOT / "transition_model"
 COGNITION_ADAPTER_PROMPT = (
-            "You are a model correction interpreter. Based on the following reflection content, "
-            "generate a cognition_reflection JSON object containing adjust_transition "
-            "(adjust_type, value) and meta (source_state, target_state).\n\n"
-            "Reflection content:\n{reflection}\n\n"
-            "{format_instructions}\n"
-            "Return JSON object only, no extra explanation."
-        )
+    # ---------- instruction ----------
+    "You are a **Model-Correction Interpreter**. Read the reflection below and "
+    "return **ONLY** one JSON object that follows the `CognitionReflection` schema.\n\n"
+    "━━━━━━━━━━ Reflection ━━━━━━━━━━\n"
+    "{reflection}\n"
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+
+    # ---------- schema ----------
+    "Schema requirements (keys & value types):\n"
+    # braces escaped by doubling
+    "{{\n"
+    "  \"adjust_transition\": {{\n"
+    "    \"adjust_type\": \"probability\" | \"reward\",\n"
+    "    \"value\": number                       \n"
+    "  }},\n"
+    "  \"meta\": {{\n"
+    "    \"source_state\": object,\n"
+    "    \"target_state\": object\n"
+    "  }}\n"
+    "}}\n\n"
+
+    # ---------- rules ----------
+    "Rules:\n"
+    "1. Output **only** the JSON object— no markdown, code fences or extra text.\n"
+    "2. Do not add extra keys.\n"
+    "3. Leave unknown fields as null or empty object {{}}.\n"
+    "4. Do not modify numeric values already present in the reflection.\n\n"
+
+    "{format_instructions}\n\n"
+
+    # ---------- simple example ----------
+    "Example (for illustration; do not repeat):\n"
+    "Input ➜ {{\"adjust_transition\": {{\"adjust_type\":\"probability\",\"value\":0.3}}, "
+    "\"meta\": {{\"source_state\":{{}},\"target_state\":{{}}}}}}\n"
+    "Output ➜ {{\"adjust_transition\": {{\"adjust_type\":\"probability\",\"value\":0.3,"
+    "\"reason\":\"low success rate\"}}, \"meta\": {{\"source_state\":{{}},\"target_state\":{{}}}}}}\n"
+)
+
 WORLD_MODEL_DEFAULT_CFG = {
     "PERCEPTION_CATEGORIES": PERCEPTION__DEFAULT_CFG["categories"],
     "MAX_HISTORY": 50,
     "CHECKPOINT_DIR": CHECK_POINT_DIR,
     "TRANSITION_MODEL_DEFAULT_CFG": {
-        "TRANSITION_GRAPH": str(DEFAULT_TRANSITION_GRAPH_PATH / "transition_graph.json"),
+        "TRANSITION_GRAPH": DEFAULT_TRANSITION_GRAPH_PATH,
         "GRAPH_VISUALIZATION": str(DEFAULT_TRANSITION_GRAPH_PATH / "transition_graph.png")
     },
     "SAVE_THRESHOLD_TRANSITION": 0.8
 
 }
+
+BACKGROUND = """
+You are operating within the myJoghurt industrial demonstrator developed 
+by TUM and partners to model a highly modular, cyber-physical production system. 
+
+The system layout includes:
+
+CONVEYOR = 
+Belt_ENTRY_S1              ↦ type                 ↦ ConveyorBelt;
+Belt_ENTRY_S1              ↦ located_between      ↦ "ENTRY|S1";
+Belt_ENTRY_S1              ↦ length_mm            ↦ "160";
+Belt_ENTRY_S1              ↦ default_speed_mps    ↦ "0.50";
+Belt_ENTRY_S1              ↦ supports_action      ↦ control_conveyor;
+Belt_ENTRY_S1              ↦ downstream_switch    ↦ Switch_1;
+
+Belt_S10_S1                ↦ type                 ↦ ConveyorBelt;
+Belt_S10_S1                ↦ located_between      ↦ "S10|S1";
+Belt_S10_S1                ↦ length_mm            ↦ "260";
+Belt_S10_S1                ↦ default_speed_mps    ↦ "0.60";
+Belt_S10_S1                ↦ supports_action      ↦ control_conveyor;
+Belt_S10_S1                ↦ upstream_switch      ↦ Switch_10;
+Belt_S10_S1                ↦ downstream_switch    ↦ Switch_1;
+
+Belt_S1_S10                ↦ type                 ↦ ConveyorBelt;
+Belt_S1_S10                ↦ located_between      ↦ "S1|S10";
+Belt_S1_S10                ↦ length_mm            ↦ "260";
+Belt_S1_S10                ↦ default_speed_mps    ↦ "0.60";
+Belt_S1_S10                ↦ supports_action      ↦ control_conveyor;
+Belt_S1_S10                ↦ upstream_switch      ↦ Switch_1;
+Belt_S1_S10                ↦ downstream_switch    ↦ Switch_10;
+
+Belt_S1_S2                 ↦ type                 ↦ ConveyorBelt;
+Belt_S1_S2                 ↦ located_between      ↦ "S1|S2";
+Belt_S1_S2                 ↦ length_mm            ↦ "250";
+Belt_S1_S2                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S1_S2                 ↦ supports_action      ↦ control_conveyor;
+Belt_S1_S2                 ↦ upstream_switch      ↦ Switch_1;
+Belt_S1_S2                 ↦ downstream_switch    ↦ Switch_2;
+
+Belt_S2_S1                 ↦ type                 ↦ ConveyorBelt;
+Belt_S2_S1                 ↦ located_between      ↦ "S2|S1";
+Belt_S2_S1                 ↦ length_mm            ↦ "250";
+Belt_S2_S1                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S2_S1                 ↦ supports_action      ↦ control_conveyor;
+Belt_S2_S1                 ↦ upstream_switch      ↦ Switch_2;
+Belt_S2_S1                 ↦ downstream_switch    ↦ Switch_1;
+
+Belt_S2_S3                 ↦ type                 ↦ ConveyorBelt;
+Belt_S2_S3                 ↦ located_between      ↦ "S2|S3";
+Belt_S2_S3                 ↦ length_mm            ↦ "300";
+Belt_S2_S3                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S2_S3                 ↦ supports_action      ↦ control_conveyor;
+Belt_S2_S3                 ↦ upstream_switch      ↦ Switch_2;
+Belt_S2_S3                 ↦ downstream_switch    ↦ Switch_3;
+
+Belt_S3_S2                 ↦ type                 ↦ ConveyorBelt;
+Belt_S3_S2                 ↦ located_between      ↦ "S3|S2";
+Belt_S3_S2                 ↦ length_mm            ↦ "300";
+Belt_S3_S2                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S3_S2                 ↦ supports_action      ↦ control_conveyor;
+Belt_S3_S2                 ↦ upstream_switch      ↦ Switch_3;
+Belt_S3_S2                 ↦ downstream_switch    ↦ Switch_2;
+
+Belt_OUT_S3                ↦ type                 ↦ ConveyorBelt;
+Belt_OUT_S3                ↦ located_between      ↦ "S3|OUT_S3";
+Belt_OUT_S3                ↦ length_mm            ↦ "200";
+Belt_OUT_S3                ↦ default_speed_mps    ↦ "0.45";
+Belt_OUT_S3                ↦ supports_action      ↦ control_conveyor;
+Belt_OUT_S3                ↦ upstream_switch      ↦ Switch_3;
+
+Belt_S3_S4                 ↦ type                 ↦ ConveyorBelt;
+Belt_S3_S4                 ↦ located_between      ↦ "S3|S4";
+Belt_S3_S4                 ↦ length_mm            ↦ "450";
+Belt_S3_S4                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S3_S4                 ↦ supports_action      ↦ control_conveyor;
+Belt_S3_S4                 ↦ upstream_switch      ↦ Switch_3;
+Belt_S3_S4                 ↦ downstream_switch    ↦ Switch_4;
+
+Belt_S4_S3                 ↦ type                 ↦ ConveyorBelt;
+Belt_S4_S3                 ↦ located_between      ↦ "S4|S3";
+Belt_S4_S3                 ↦ length_mm            ↦ "450";
+Belt_S4_S3                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S4_S3                 ↦ supports_action      ↦ control_conveyor;
+Belt_S4_S3                 ↦ upstream_switch      ↦ Switch_4;
+Belt_S4_S3                 ↦ downstream_switch    ↦ Switch_3;
+
+# ==== Middle ring (left→right) ====
+Belt_S8_S10                ↦ type                 ↦ ConveyorBelt;
+Belt_S8_S10                ↦ located_between      ↦ "S8|S10";
+Belt_S8_S10                ↦ length_mm            ↦ "400";
+Belt_S8_S10                ↦ default_speed_mps    ↦ "0.55";
+Belt_S8_S10                ↦ supports_action      ↦ control_conveyor;
+Belt_S8_S10                ↦ upstream_switch      ↦ Switch_8;
+Belt_S8_S10                ↦ downstream_switch    ↦ Switch_10;
+
+Belt_S10_S8                ↦ type                 ↦ ConveyorBelt;
+Belt_S10_S8                ↦ located_between      ↦ "S10|S8";
+Belt_S10_S8                ↦ length_mm            ↦ "400";
+Belt_S10_S8                ↦ default_speed_mps    ↦ "0.55";
+Belt_S10_S8                ↦ supports_action      ↦ control_conveyor;
+Belt_S10_S8                ↦ upstream_switch      ↦ Switch_10;
+Belt_S10_S8                ↦ downstream_switch    ↦ Switch_8;
+
+Belt_S8_S7                 ↦ type                 ↦ ConveyorBelt;
+Belt_S8_S7                 ↦ located_between      ↦ "S8|S7";
+Belt_S8_S7                 ↦ length_mm            ↦ "250";
+Belt_S8_S7                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S8_S7                 ↦ supports_action      ↦ control_conveyor;
+Belt_S8_S7                 ↦ upstream_switch      ↦ Switch_8;
+Belt_S8_S7                 ↦ downstream_switch    ↦ Switch_7;
+
+Belt_S7_S8                 ↦ type                 ↦ ConveyorBelt;
+Belt_S7_S8                 ↦ located_between      ↦ "S7|S8";
+Belt_S7_S8                 ↦ length_mm            ↦ "250";
+Belt_S7_S8                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S7_S8                 ↦ supports_action      ↦ control_conveyor;
+Belt_S7_S8                 ↦ upstream_switch      ↦ Switch_7;
+Belt_S7_S8                 ↦ downstream_switch    ↦ Switch_8;
+
+Belt_S7_S6                 ↦ type                 ↦ ConveyorBelt;
+Belt_S7_S6                 ↦ located_between      ↦ "S7|S6";
+Belt_S7_S6                 ↦ length_mm            ↦ "300";
+Belt_S7_S6                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S7_S6                 ↦ supports_action      ↦ control_conveyor;
+Belt_S7_S6                 ↦ upstream_switch      ↦ Switch_7;
+Belt_S7_S6                 ↦ downstream_switch    ↦ Switch_6;
+
+Belt_S6_S7                 ↦ type                 ↦ ConveyorBelt;
+Belt_S6_S7                 ↦ located_between      ↦ "S6|S7";
+Belt_S6_S7                 ↦ length_mm            ↦ "300";
+Belt_S6_S7                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S6_S7                 ↦ supports_action      ↦ control_conveyor;
+Belt_S6_S7                 ↦ upstream_switch      ↦ Switch_6;
+Belt_S6_S7                 ↦ downstream_switch    ↦ Switch_7;
+
+Belt_S6_S4                 ↦ type                 ↦ ConveyorBelt;
+Belt_S6_S4                 ↦ located_between      ↦ "S6|S4";
+Belt_S6_S4                 ↦ length_mm            ↦ "350";
+Belt_S6_S4                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S6_S4                 ↦ supports_action      ↦ control_conveyor;
+Belt_S6_S4                 ↦ upstream_switch      ↦ Switch_6;
+Belt_S6_S4                 ↦ downstream_switch    ↦ Switch_4;
+
+Belt_S4_S6                 ↦ type                 ↦ ConveyorBelt;
+Belt_S4_S6                 ↦ located_between      ↦ "S4|S6";
+Belt_S4_S6                 ↦ length_mm            ↦ "350";
+Belt_S4_S6                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S4_S6                 ↦ supports_action      ↦ control_conveyor;
+Belt_S4_S6                 ↦ upstream_switch      ↦ Switch_4;
+Belt_S4_S6                 ↦ downstream_switch    ↦ Switch_6;
+
+Belt_S6_S5                 ↦ type                 ↦ ConveyorBelt;
+Belt_S6_S5                 ↦ located_between      ↦ "S6|S5";
+Belt_S6_S5                 ↦ length_mm            ↦ "300";
+Belt_S6_S5                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S6_S5                 ↦ supports_action      ↦ control_conveyor;
+Belt_S6_S5                 ↦ upstream_switch      ↦ Switch_6;
+Belt_S6_S5                 ↦ downstream_switch    ↦ Switch_5;
+
+Belt_S5_S6                 ↦ type                 ↦ ConveyorBelt;
+Belt_S5_S6                 ↦ located_between      ↦ "S5|S6";
+Belt_S5_S6                 ↦ length_mm            ↦ "300";
+Belt_S5_S6                 ↦ default_speed_mps    ↦ "0.60";
+Belt_S5_S6                 ↦ supports_action      ↦ control_conveyor;
+Belt_S5_S6                 ↦ upstream_switch      ↦ Switch_5;
+Belt_S5_S6                 ↦ downstream_switch    ↦ Switch_6;
+
+# ==== Upper connections (S8 ↔ S9 ↔ S5) ====
+Belt_S8_S9                 ↦ type                 ↦ ConveyorBelt;
+Belt_S8_S9                 ↦ located_between      ↦ "S8|S9";
+Belt_S8_S9                 ↦ length_mm            ↦ "320";
+Belt_S8_S9                 ↦ default_speed_mps    ↦ "0.55";
+Belt_S8_S9                 ↦ supports_action      ↦ control_conveyor;
+Belt_S8_S9                 ↦ upstream_switch      ↦ Switch_8;
+Belt_S8_S9                 ↦ downstream_switch    ↦ Switch_9;
+
+Belt_S9_S8                 ↦ type                 ↦ ConveyorBelt;
+Belt_S9_S8                 ↦ located_between      ↦ "S9|S8";
+Belt_S9_S8                 ↦ length_mm            ↦ "320";
+Belt_S9_S8                 ↦ default_speed_mps    ↦ "0.55";
+Belt_S9_S8                 ↦ supports_action      ↦ control_conveyor;
+Belt_S9_S8                 ↦ upstream_switch      ↦ Switch_9;
+Belt_S9_S8                 ↦ downstream_switch    ↦ Switch_8;
+
+Belt_S9_S5                 ↦ type                 ↦ ConveyorBelt;
+Belt_S9_S5                 ↦ located_between      ↦ "S9|S5";
+Belt_S9_S5                 ↦ length_mm            ↦ "450";
+Belt_S9_S5                 ↦ default_speed_mps    ↦ "0.55";
+Belt_S9_S5                 ↦ supports_action      ↦ control_conveyor;
+Belt_S9_S5                 ↦ upstream_switch      ↦ Switch_9;
+Belt_S9_S5                 ↦ downstream_switch    ↦ Switch_5;
+
+Belt_S5_S9                 ↦ type                 ↦ ConveyorBelt;
+Belt_S5_S9                 ↦ located_between      ↦ "S5|S9";
+Belt_S5_S9                 ↦ length_mm            ↦ "450";
+Belt_S5_S9                 ↦ default_speed_mps    ↦ "0.55";
+Belt_S5_S9                 ↦ supports_action      ↦ control_conveyor;
+Belt_S5_S9                 ↦ upstream_switch      ↦ Switch_5;
+Belt_S5_S9                 ↦ downstream_switch    ↦ Switch_9;
+
+# ==== FS approaches ====
+Belt_S10_FS1               ↦ type                 ↦ ConveyorBelt;
+Belt_S10_FS1               ↦ description          ↦ "Approach to Filling Station 1";
+Belt_S10_FS1               ↦ located_between      ↦ "S10|FS1_UP";
+Belt_S10_FS1               ↦ length_mm            ↦ "150";
+Belt_S10_FS1               ↦ default_speed_mps    ↦ "0.55";
+Belt_S10_FS1               ↦ supports_action      ↦ control_conveyor;
+Belt_S10_FS1               ↦ supports_action      ↦ conveyor_to_filling_transition;
+Belt_S10_FS1               ↦ upstream_switch      ↦ Switch_10;
+
+Belt_S4_FS2                ↦ type                 ↦ ConveyorBelt;
+Belt_S4_FS2                ↦ description          ↦ "Approach to Filling Station 2";
+Belt_S4_FS2                ↦ located_between      ↦ "S4|FS2_UP";
+Belt_S4_FS2                ↦ length_mm            ↦ "150";
+Belt_S4_FS2                ↦ default_speed_mps    ↦ "0.55";
+Belt_S4_FS2                ↦ supports_action      ↦ control_conveyor;
+Belt_S4_FS2                ↦ supports_action      ↦ conveyor_to_filling_transition;
+Belt_S4_FS2                ↦ upstream_switch      ↦ Switch_4;
+
+# ==== Buffer slots ====
+Belt_EB_BUFFER_SLOT        ↦ type                 ↦ ConveyorBelt;
+Belt_EB_BUFFER_SLOT        ↦ description          ↦ "Robot slot on EB buffer";
+Belt_EB_BUFFER_SLOT        ↦ located_in           ↦ EB_BUFFER;
+Belt_EB_BUFFER_SLOT        ↦ length_mm            ↦ "800";
+Belt_EB_BUFFER_SLOT        ↦ default_speed_mps    ↦ "0.00";
+Belt_EB_BUFFER_SLOT        ↦ supports_action      ↦ control_conveyor;
+
+Belt_PB_BUFFER_SLOT        ↦ type                 ↦ ConveyorBelt;
+Belt_PB_BUFFER_SLOT        ↦ description          ↦ "Robot slot on PB buffer";
+Belt_PB_BUFFER_SLOT        ↦ located_in           ↦ PB_BUFFER;
+Belt_PB_BUFFER_SLOT        ↦ length_mm            ↦ "800";
+Belt_PB_BUFFER_SLOT        ↦ default_speed_mps    ↦ "0.00";
+Belt_PB_BUFFER_SLOT        ↦ supports_action      ↦ control_conveyor;
+
+SWITCH = 
+Switch_1                    ↦ type                 ↦ SwitchWithDrive;
+Switch_1                    ↦ located_in           ↦ S1;
+Switch_1                    ↦ inlet_belt           ↦ Belt_ENTRY_S1|Belt_S10_S1|Belt_S2_S1;
+Switch_1                    ↦ outlet_straight      ↦ Belt_S1_S2;     # 0°
+Switch_1                    ↦ outlet_divert_A      ↦ Belt_S1_S10;    # 90°
+Switch_1                    ↦ possible_angle_map   ↦ "0:to_S2|90:to_S10";
+Switch_1                    ↦ default_angle_deg    ↦ "0";
+Switch_1                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S2: Connects to S1 and S3
+Switch_2                    ↦ type                 ↦ SwitchWithDrive;
+Switch_2                    ↦ located_in           ↦ S2;
+Switch_2                    ↦ inlet_belt           ↦ Belt_S1_S2|Belt_S3_S2;
+Switch_2                    ↦ outlet_straight      ↦ Belt_S2_S3;     # 0°
+Switch_2                    ↦ outlet_divert_A      ↦ Belt_S2_S1;     # 90°
+Switch_2                    ↦ possible_angle_map   ↦ "0:to_S3|90:to_S1";
+Switch_2                    ↦ default_angle_deg    ↦ "0";
+Switch_2                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S3: Connect S2, OUT, S4
+Switch_3                    ↦ type                 ↦ SwitchWithDrive;
+Switch_3                    ↦ located_in           ↦ S3;
+Switch_3                    ↦ inlet_belt           ↦ Belt_S2_S3|Belt_S4_S3;
+Switch_3                    ↦ outlet_straight      ↦ Belt_S3_S4;     # 0°
+Switch_3                    ↦ outlet_divert_A      ↦ Belt_OUT_S3;    # 90°
+Switch_3                    ↦ outlet_divert_B      ↦ Belt_S3_S2;     # 180°
+Switch_3                    ↦ possible_angle_map   ↦ "0:to_S4|90:to_OUT|180:to_S2";
+Switch_3                    ↦ default_angle_deg    ↦ "0";
+Switch_3                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S4: Connects to S3, S6, S5, and FS2
+Switch_4                    ↦ type                 ↦ SwitchWithDrive;
+Switch_4                    ↦ located_in           ↦ S4;
+Switch_4                    ↦ inlet_belt           ↦ Belt_S3_S4|Belt_S6_S4|Belt_S5_S4;
+Switch_4                    ↦ outlet_straight      ↦ Belt_S4_S5;     # 0°
+Switch_4                    ↦ outlet_divert_A      ↦ Belt_S4_FS2;    # 90°
+Switch_4                    ↦ outlet_divert_B      ↦ Belt_S4_S6;     # 180°
+Switch_4                    ↦ outlet_divert_C      ↦ Belt_S4_S3;     # 270°
+Switch_4                    ↦ possible_angle_map   ↦ "0:to_S5|90:to_FS2|180:to_S6|270:to_S3";
+Switch_4                    ↦ default_angle_deg    ↦ "0";
+Switch_4                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S5: Connects to S4, S6, and S9
+Switch_5                    ↦ type                 ↦ SwitchWithDrive;
+Switch_5                    ↦ located_in           ↦ S5;
+Switch_5                    ↦ inlet_belt           ↦ Belt_S4_S5|Belt_S6_S5|Belt_S9_S5;
+Switch_5                    ↦ outlet_straight      ↦ Belt_S5_S6;     # 0°
+Switch_5                    ↦ outlet_divert_A      ↦ Belt_S5_S4;     # 90°
+Switch_5                    ↦ outlet_divert_B      ↦ Belt_S5_S9;     # 180°
+Switch_5                    ↦ possible_angle_map   ↦ "0:to_S6|90:to_S4|180:to_S9";
+Switch_5                    ↦ default_angle_deg    ↦ "0";
+Switch_5                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S6: Connects to S7, S4, and S5
+Switch_6                    ↦ type                 ↦ SwitchWithDrive;
+Switch_6                    ↦ located_in           ↦ S6;
+Switch_6                    ↦ inlet_belt           ↦ Belt_S7_S6|Belt_S4_S6|Belt_S5_S6;
+Switch_6                    ↦ outlet_straight      ↦ Belt_S6_S4;     # 0°
+Switch_6                    ↦ outlet_divert_A      ↦ Belt_S6_S5;     # 90°
+Switch_6                    ↦ outlet_divert_B      ↦ Belt_S6_S7;     # 180°
+Switch_6                    ↦ possible_angle_map   ↦ "0:to_S4|90:to_S5|180:to_S7";
+Switch_6                    ↦ default_angle_deg    ↦ "0";
+Switch_6                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S7: Connect to S8 and S6
+Switch_7                    ↦ type                 ↦ SwitchWithDrive;
+Switch_7                    ↦ located_in           ↦ S7;
+Switch_7                    ↦ inlet_belt           ↦ Belt_S8_S7|Belt_S6_S7;
+Switch_7                    ↦ outlet_straight      ↦ Belt_S7_S6;     # 0°
+Switch_7                    ↦ outlet_divert_A      ↦ Belt_S7_S8;     # 90°
+Switch_7                    ↦ possible_angle_map   ↦ "0:to_S6|90:to_S8";
+Switch_7                    ↦ default_angle_deg    ↦ "0";
+Switch_7                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S8: Connect to S10, S7, S9
+Switch_8                    ↦ type                 ↦ SwitchWithDrive;
+Switch_8                    ↦ located_in           ↦ S8;
+Switch_8                    ↦ inlet_belt           ↦ Belt_S10_S8|Belt_S7_S8|Belt_S9_S8;
+Switch_8                    ↦ outlet_straight      ↦ Belt_S8_S7;     # 0°
+Switch_8                    ↦ outlet_divert_A      ↦ Belt_S8_S10;    # 90°
+Switch_8                    ↦ outlet_divert_B      ↦ Belt_S8_S9;     # 180°
+Switch_8                    ↦ possible_angle_map   ↦ "0:to_S7|90:to_S10|180:to_S9";
+Switch_8                    ↦ default_angle_deg    ↦ "0";
+Switch_8                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S9: Connect to S8 and S5
+Switch_9                    ↦ type                 ↦ SwitchWithDrive;
+Switch_9                    ↦ located_in           ↦ S9;
+Switch_9                    ↦ inlet_belt           ↦ Belt_S8_S9|Belt_S5_S9;
+Switch_9                    ↦ outlet_straight      ↦ Belt_S9_S5;     # 0°
+Switch_9                    ↦ outlet_divert_A      ↦ Belt_S9_S8;     # 90°
+Switch_9                    ↦ possible_angle_map   ↦ "0:to_S5|90:to_S8";
+Switch_9                    ↦ default_angle_deg    ↦ "0";
+Switch_9                    ↦ supports_action      ↦ rotate_switch_to_angle;
+
+# S10: Connect to S8, S1, FS1
+Switch_10                   ↦ type                 ↦ SwitchWithDrive;
+Switch_10                   ↦ located_in           ↦ S10;
+Switch_10                   ↦ inlet_belt           ↦ Belt_S8_S10|Belt_S1_S10;
+Switch_10                   ↦ outlet_straight      ↦ Belt_S10_S1;    # 0°
+Switch_10                   ↦ outlet_divert_A      ↦ Belt_S10_S8;    # 90°
+Switch_10                   ↦ outlet_divert_B      ↦ Belt_S10_FS1;   # 180°
+Switch_10                   ↦ possible_angle_map   ↦ "0:to_S1|90:to_S8|180:to_FS1";
+Switch_10                   ↦ default_angle_deg    ↦ "0";
+Switch_10                   ↦ supports_action      ↦ rotate_switch_to_angle;
+
+rotate_switch_to_angle      ↦ type                 ↦ Action;
+rotate_switch_to_angle      ↦ target_type          ↦ SwitchWithDrive;
+rotate_switch_to_angle      ↦ param_angle_deg_min  ↦ "0";
+rotate_switch_to_angle      ↦ param_angle_deg_max  ↦ "270";
+rotate_switch_to_angle      ↦ effect               ↦ "set_switch_angle & redirect_flow";
+
+set_switch_angle            ↦ type                 ↦ Action;
+set_switch_angle            ↦ target_type          ↦ SwitchWithDrive;
+set_switch_angle            ↦ alias_of             ↦ rotate_switch_to_angle;
+
+ACTION=
+# —— Robot & handling ——
+pick_and_place                 ↦ type                ↦ Action;
+pick_and_place                 ↦ target_type         ↦ ArticulatedRobot;
+pick_and_place                 ↦ affects_property    ↦ Bottle_{id}.position_xyz;
+pick_and_place                 ↦ affects_property    ↦ Bottle_{id}.attached_to_robot;
+
+pick_bottle_from_conveyor      ↦ type                ↦ Action; ↦ target_type ↦ ArticulatedRobot;
+place_bottle_on_conveyor       ↦ type                ↦ Action; ↦ target_type ↦ ArticulatedRobot;
+set_franka_joints              ↦ type                ↦ Action;
+
+# —— Conveyors / switches ——
+control_conveyor               ↦ type                ↦ Action; ↦ target_type ↦ ConveyorBelt;
+set_switch_angle               ↦ type                ↦ Action; ↦ target_type ↦ SwitchWithDrive;
+rotate_switch_to_angle         ↦ type                ↦ Action; ↦ target_type ↦ SwitchWithDrive;
+
+# —— Filling transition——
+conveyor_to_filling_transition ↦ type                ↦ Action;
+conveyor_to_filling_transition ↦ target_type         ↦ ConveyorBelt;
+conveyor_to_filling_transition ↦ valid_target_id     ↦ ["Belt_S10_FS1","Belt_S4_FS2"];
+conveyor_to_filling_transition ↦ effect              ↦ "handover_to_filling & wait_ready";
+
+# —— Sensing / Safety ——
+read_barcode                   ↦ type                ↦ Action; ↦ target_type ↦ BarcodeScanner;
+query_lightbarrier             ↦ type                ↦ Action; ↦ target_type ↦ LightBarrier;
+toggle_stopper                 ↦ type                ↦ Action;
+
+FRANKA = 
+Franka_1                      has_type               ArticulatedRobot;
+Franka_1                      located_at             S2;
+Franka_1                      position_xyz           (1200, -900, 0);
+Franka_1                      working_radius_mm      800;
+Franka_1                      reach_zone             S2;
+Franka_1                      reach_zone             S3;
+Franka_1                      reach_zone             EB_BUFFER;
+Franka_1                      reach_zone             PB_BUFFER;
+
+Franka_1                      supports_action        pick_and_place;
+Franka_1                      supports_action        pick_bottle_from_conveyor;
+Franka_1                      supports_action        place_bottle_on_conveyor;
+Franka_1                      supports_action        set_franka_joints;
+
+PATCH = 
+place_bottle_on_conveyor      ↦ interacts_with        ↦ Belt_EB_BUFFER_SLOT;
+pick_bottle_from_conveyor     ↦ interacts_with        ↦ Belt_PB_BUFFER_SLOT;
+place_bottle_on_conveyor      ↦ interacts_with        ↦ Belt_ENTRY_S1|Belt_S1_S2|Belt_S2_S3;
+pick_bottle_from_conveyor     ↦ interacts_with        ↦ Belt_OUT_S3;
+"""
+
+ACTION_DESCRIPTION = """
+# 🦾 Robot primitives
+- grasp_bottle(robot_id="Franka_1", bottle_id=None)
+- release_bottle(robot_id="Franka_1", bottle_id=None)
+- fix_gripper_to_bottle(bottle_id=None)
+- set_franka_joints(joints)
+- move_bottle(bottle_id, x, y, z)
+- pick_and_place(robot_id, bottle_id, x, y, z)
+- pick_bottle_from_conveyor(robot_id, conveyor_id, bottle_id=None)
+- place_bottle_on_conveyor(robot_id, conveyor_id, bottle_id=None)
+- move_bottle_to_switch_hole(bottle_id, switch_id)
+
+# 🔄 Conveyor control
+- control_conveyor(conveyor_id, velocity)
+- conveyor_to_filling_transition(bottle_id, conveyor_id, stopping_time)
+
+# 🔀 Switch control
+- set_switch_angle(switch_id, angle)
+- rotate_switch_to_angle(switch_id, angle)
+
+# 📡 Sensors
+- read_barcode(scanner_id)
+- query_lightbarrier(lb_id)
+
+# 📋 Flow logic helpers
+- is_bottle_on_destination(barcode_id)
+- waiting_for_destination_feasible(barcode_id, barcode_signal)
+
+# 🛑 Stoppers / safety interlocks
+- toggle_stopper(stopper_id, engaged, direction="z")
+"""
 
 ENVIRONMENT_LAYOUT = {
     "layout_type": "industrial_line_detailed",

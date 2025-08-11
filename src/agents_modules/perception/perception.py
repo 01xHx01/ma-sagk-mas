@@ -4,21 +4,22 @@
 from __future__ import annotations
 
 # ========== Standard Library ==========
+import asyncio
 import logging
 import json
 import threading
 import tkinter as tk
+import uuid
 
 logger = logging.getLogger(__name__)
 # ========== Third-Party Packages ==========
 import instructor
 from typing import Any, Dict, Optional, Union
 from pydantic import BaseModel
-from instructor import patch, from_openai
 from openai import OpenAI
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.memory.memory_item import MemoryItem, MsgRole
+from src.schemas.memory_item import MemoryItem, MsgRole
 from config import ENV, AGENT_MSG_PROMPT, PERCEPTION__DEFAULT_CFG
 
 # ===================================================================
@@ -50,6 +51,7 @@ class PerceptionModule:
             agent=None,
             input_queue=None,
             main_loop=None,
+            perception_adapter=None,
     ):
         self.name = name
         self.model_name = model_name or PERCEPTION__DEFAULT_CFG["model_name"]
@@ -57,6 +59,8 @@ class PerceptionModule:
         self.agent = agent
         self.input_queue = input_queue
         self.loop = main_loop
+        self._review_waiters: Dict[str, asyncio.Future] = {}
+        self._review_queue: asyncio.Queue = asyncio.Queue()
 
         # OpenAI + Instructor client
         self._client = instructor.from_openai(OpenAI(api_key=ENV["OPENAI_API_KEY"]))
@@ -66,9 +70,25 @@ class PerceptionModule:
         if launch_gui:
             self.launch_gui()
 
+        self.adapter = perception_adapter
+
+    # ------------------------------------------------------------------ #
+    #                       Perception Adapter
+    # ------------------------------------------------------------------ #
+    def get_snapshot_state(self) -> dict:
+        if self.adapter:
+            return self.adapter.get_state_snapshot()
+        return {}
+
+    def get_bottle_positions(self) -> dict:
+        if self.adapter:
+            return self.adapter.get_bottle_states()
+        return {}
+
     # ------------------------------------------------------------------ #
     #                       Internal Helpers
     # ------------------------------------------------------------------ #
+
     def _parse_generic_auto(
             self,
             text: str,
@@ -107,7 +127,8 @@ class PerceptionModule:
 
             meta.update(extracted_meta)
             item_data["agent_id"] = item_data.get("agent_id") or "perception"
-            item_data["task_id"] = item_data.get("task_id") or "task_unknown"
+            if not item_data.get("task_id"):
+                item_data["task_id"] = str(uuid.uuid4())
             item_data["type"] = item_data.get("type") or "free_text"
             item_data["source"] = item_data.get("source") or "human"
             item_data["args"] = item_data.get("args") or {}
@@ -134,6 +155,25 @@ class PerceptionModule:
     # ------------------------------------------------------------------ #
     #                       GUI
     # ------------------------------------------------------------------ #
+    async def request_review(self, payload: dict) -> dict:
+        rid = payload["id"]
+        fut = self.loop.create_future()
+        self._review_waiters[rid] = fut
+        await self._review_queue.put(payload)
+        result: dict = await fut
+        return result
+
+    def resolve_review(self, rid: str, decision: dict):
+        fut = self._review_waiters.pop(rid, None)
+        if fut is None:
+            return
+        if not fut.done():
+            self.loop.call_soon_threadsafe(fut.set_result, decision)
+
+    @property
+    def review_queue(self):
+        return self._review_queue
+
     def launch_gui(self):
         if self._gui_launched:
             logger.info("[PerceptionModule.launch_gui] GUI already launched.")

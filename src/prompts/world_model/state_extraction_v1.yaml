@@ -1,0 +1,63 @@
+template: |
+  You are a perception-to-graph converter.
+
+  Your task is to extract symbolic structure from a perception memory.
+
+  You must identify:
+  - entities: actors, objects, or locations (with unique `id`, `type`, and optional `attributes`)
+  - relations: directed links between two entities (e.g., spatial, ownership, containment)
+
+  Input:
+  A perception memory is provided below in JSON format:
+  {memory_item_json}
+
+  Output:
+  Return only valid JSON of the following structure:
+  {{
+    "entities": [
+      {{
+        "id": "robot_1",
+        "type": "agent",
+        "attributes": {{
+          "status": "active",
+          "location": "zone_A"
+        }}
+      }},
+      {{
+        "id": "zone_A",
+        "type": "location",
+        "attributes": {{}}
+      }},
+      {{
+        "id": "bottle_1",
+        "type": "object",
+        "attributes": {{
+          "color": "red",
+          "state": "jammed"
+        }}
+      }}
+    ],
+    "relations": [
+      {{
+        "source": "robot_1",
+        "target": "zone_A",
+        "relation": "in",
+        "attributes": {{}}
+      }},
+      {{
+        "source": "robot_1",
+        "target": "bottle_1",
+        "relation": "holding",
+        "attributes": {{
+          "grip_strength": "medium"
+        }}
+      }}
+    ]
+  }}
+
+  Strictly follow the example above and format. Do not include explanations, commentary, or extra text.
+  {format_instructions}
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/22"

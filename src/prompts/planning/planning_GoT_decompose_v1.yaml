@@ -1,24 +1,103 @@
 template: |
   {context_summary}
-
-  Break down the following subtask into at most {max_branch} finer subtasks.
-
-  Subtask to decompose: {parent_content}
-  Available steps:
+  
+  You are tasked with refining the following subtask into a small set of more specific atomic actions.
+  
+  ---
+  
+  ## SUBTASK TO DECOMPOSE
+  
+  {parent_content}
+  
+  ---
+  
+  ## AVAILABLE STEPS
+    🟢 **CRITICAL CONSTRAINT**
+  
+  Choose the action `step` strictly from the list below.  
+  Each subtask must use:
+  - A `step` from the allowed list
+  - A structured `params` dict containing:
+      - tool → for step "tool_use"
+      - strategy → for step "deep_reasoning" or "primitive_reasoning"
+  
+  ❌ DO NOT invent new steps or omit `params`.
+  
+  Only consider using the following available steps:
+  Your task is to construct a plan using three high-level actions. Please follow these steps:
+  
+  First, choose high-level action categories from the following list as step:
+  tool_use
+  deep_reasoning
+  primitive_reasoning
+  
+  Next, for selected high-level action, choose one or more corresponding low-level actions from within that category as params. 
+  For example:
+  If you chose tool_use, you may select from: type_letter, echo.
+  If you chose deep_reasoning, possible options include: cot, tot, dspy_verify, etc.
+  
+  Similarly, primitive_reasoning includes many of the same methods as deep reasoning, but used in a non-iterative fashion.
+  
+  Important constraints:
+  Sub-actions must belong to the selected high-level category.
+  type_letter and echo are strictly limited to the tool_use category.
+  Your selection of steps should work together to solve a coherent task.
+  
+  Similarly, primitive_reasoning includes many of the same methods as deep reasoning, but used in a non-iterative fashion.
+  
+  Important constraints:
+  Sub-actions must belong to the selected high-level category.
+  type_letter and echo are strictly limited to the tool_use category.
+  Your selection of steps should work together to solve a coherent task.
   {steps_block}
-
-  When providing subtasks, strictly follow these rules:
-  - Provide up to {max_branch} subtasks in a JSON list.
-  - Each subtask should only contain the field `description`.
-  - Do not invent additional structure or commentary.
-  - Only return JSON in the format: {{"subtasks": [{{"description": "analyze_data"}}, ... ]}}
-  - Return the output strictly in valid JSON format (use double quotes for keys and string values). 
-  - Do not use single quotes. 
-  - Do not include any explanation text.
-  - When providing each subtask, ensure it can be directly executed later as:
-    primary = self.action_sys.execute_action(st["step"], st.get("params", {{}}))
-
+  
+  ---
+  
+  ## DECOMPOSITION INSTRUCTIONS
+  
+  You must break down the subtask into **at most {max_branch} subtasks**.
+  
+  Each finer subtask must:
+  - Be a minimal executable action
+  - Fit the format: `{{"description": "<what it does>"}}`
+  - Be directly mappable to later execution via:
+    `self.action_sys.execute_action(st["step"], st.get("params", {{}}))`
+  
+  ---
+  
+  ## OUTPUT FORMAT
+  
+  Return only a valid JSON object with a single key `"subtasks"`.
+  
+  Each element must be:
+  - A dictionary with a single field: `"description"`
+  - Formatted using **double quotes** for keys and strings
+  - JSON-valid (no single quotes, no trailing commas, no commentary)
+  
+  ---
+  
+  ### Example:
+  
+  {{
+    "subtasks": [
+      {{"description": "connect to database"}},
+      {{"description": "fetch recent orders"}},
+      {{"description": "analyze failure trends"}}
+    ]
+  }}
+  
+  ---
+  
   {format_instructions}
+  
+  ---
+  
+  ## IMPORTANT
+  
+  - Do NOT include explanations or reasoning.
+  - Do NOT include `step`, `params`, or other extra fields.
+  - Do NOT exceed {max_branch} subtasks.
+  - Only return JSON.
 
 metadata:
   author: "10045"

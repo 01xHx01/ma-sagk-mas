@@ -1,12 +1,17 @@
 # ========== Standard Library ==========
 import logging
+from typing import Callable, Dict, Any
 logger = logging.getLogger(__name__)
 
 # ===================================================================
 #                             CLASS: ActionSystem
 # ===================================================================
 class ActionSystem:
-    def __init__(self, toolkit=None, action_registry=None):
+    def __init__(
+            self,
+            toolkit: Dict[str, Callable[..., Any]],
+            action_registry: Dict[str, Callable[..., Any]],
+    ):
         """Initialize the ActionSystem, which integrates action nodes and tool nodes.
 
         Args:

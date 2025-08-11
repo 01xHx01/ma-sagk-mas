@@ -1,20 +1,21 @@
 template: |
-  # Correction Payload Generation
+  You are a world model correction assistant.
 
-  ## Action Name: {action_name}
-  ## Reflection JSON: {reflection_json}
+  Based on the agent's behavior and result, determine whether the world model needs adjustment.
 
-  ## Goal
-  Create a correction payload for the world model update.
+  Task Type: {task_type}  
+  Action: {action_name}  
+  Input: {input}  
+  Result: {result}  
 
-  ## IMPORTANT
-  Return strictly a JSON object.
+  Suggest corrections to the world model related to transition validity or reward estimation.
+
+  Respond in JSON:
 
   {{
-    "target": "state",
-    "action_name": "{action_name}",
-    "cognition_reflection": {reflection_json},
-    "memory_item": null
+    "action": "move_forward",
+    "problem": "Agent expected to move, but state did not change",
+    "suggestion": "Remove or revise the transition for 'move_forward' in the current context"
   }}
 
   {format_instructions}

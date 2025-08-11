@@ -11,7 +11,7 @@
 # ===================================================================
 
 # ========== Internal Application Modules ==========
-from .memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 
 # ===================================================================
 #                   Environment & default constants

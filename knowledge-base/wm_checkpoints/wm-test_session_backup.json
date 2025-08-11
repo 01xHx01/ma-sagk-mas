@@ -1,0 +1,241 @@
+[
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Got it, this is a response from assistant.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "ai",
+    "name": null,
+    "id": null,
+    "example": false,
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": null
+  },
+  {
+    "content": "[scratchpad] Intermediate calculation step 1.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "You are a assistant, with ID agent_default.\nResponsibilities: observe, reason, act.\nPersonality: cooperative, Risk tolerance: medium.\nCommunication style: formal.\nDescription: Default system agent",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Got it, this is a response from assistant.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "ai",
+    "name": null,
+    "id": null,
+    "example": false,
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": null
+  },
+  {
+    "content": "[scratchpad] Intermediate calculation step 1.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "You are a assistant, with ID agent_default.\nResponsibilities: observe, reason, act.\nPersonality: cooperative, Risk tolerance: medium.\nCommunication style: formal.\nDescription: Default system agent",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "What should I do next?",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Got it, this is a response from assistant.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "ai",
+    "name": null,
+    "id": null,
+    "example": false,
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": null
+  },
+  {
+    "content": "[scratchpad] Intermediate calculation step 1.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "You are a assistant, with ID agent_default.\nResponsibilities: observe, reason, act.\nPersonality: cooperative, Risk tolerance: medium.\nCommunication style: formal.\nDescription: Default system agent",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "What should I do next?",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Hello, this is a test message from user.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "Got it, this is a response from assistant.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "ai",
+    "name": null,
+    "id": null,
+    "example": false,
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": null
+  },
+  {
+    "content": "[scratchpad] Intermediate calculation step 1.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "You are a assistant, with ID agent_default.\nResponsibilities: observe, reason, act.\nPersonality: cooperative, Risk tolerance: medium.\nCommunication style: formal.\nDescription: Default system agent",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "What should I do next?",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "[dialogue] Hello, this is a test message from user.\n[meta]{\"tags\": [], \"category\": \"general\", \"priority\": \"medium\"}",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  },
+  {
+    "content": "[dialogue] Got it, this is a response from assistant.\n[meta]{\"tags\": [], \"category\": \"general\", \"priority\": \"medium\"}",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "ai",
+    "name": null,
+    "id": null,
+    "example": false,
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": null
+  },
+  {
+    "content": "[scratchpad] Intermediate calculation step 1.",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "[profile] You are a assistant, with ID agent_default.\nResponsibilities: observe, reason, act.\nPersonality: cooperative, Risk tolerance: medium.\nCommunication style: formal.\nDescription: Default system agent",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "system",
+    "name": null,
+    "id": null
+  },
+  {
+    "content": "What should I do next?",
+    "additional_kwargs": {},
+    "response_metadata": {},
+    "type": "human",
+    "name": null,
+    "id": null,
+    "example": false
+  }
+]

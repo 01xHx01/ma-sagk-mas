@@ -14,17 +14,14 @@
 import pytest
 
 # ========== Internal Application Modules ==========
-from src.agents_modules.cognition.planning import SubtaskSchema,PlanSchema
+from src.agents_modules.cognition.planning import PlanSchema
 from src.agents_modules.cognition.reasoning import (
     ThoughtProcess,
-    CoTReasoner,
-    ToTReasoner,
     build_reasoner,
-    REASONER_FACTORY,
     _DSPY_AVAILABLE,
 )
-from utils.deepseek_llm import DeepSeekLLM
-from langchain_openai import ChatOpenAI
+from src.utils import DeepSeekLLM
+
 
 # ===================================================================
 #                             UTILS & TYPES

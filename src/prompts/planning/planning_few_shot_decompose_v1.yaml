@@ -1,96 +1,141 @@
 template: |
-  Here are some example decompositions to inspire your planning:
+  You are a high-level cognitive planner within a multi-agent system.
+  {profile}
   
-  Example Plan JSON:
+  Your job is to decompose the following goal into a set of executable subtasks. 
+  Each subtask must match one of the **registered high-level steps** (see below) 
+  and must clearly define its purpose, execution method, and dependencies.
+  
+  ---
+  
+  ## EXAMPLES
+  
+  Here are some example decompositions that follow the required structure:
+  
+  Example Plan:
   {{
     "subtasks": [
       {{
-        "description": "Analyze the current manufacturing line to identify critical inspection and sorting points.",
-        "estimated_steps": 3,
+        "description": "Query product defect statistics from the manufacturing database.",
+        "estimated_steps": 2,
         "dependencies": [],
-        "step": "analyze_line",
+        "step": "tool_use",
         "params": {{
-          "focus": "inspection & sorting"
+          "tool": "sql_query",
+          "params": {{
+            "params": "SELECT * FROM defects WHERE timestamp >= NOW() - INTERVAL 7 DAY"
+          }}
         }}
       }},
       {{
-        "description": "Configure vision sensors and 3D cameras for detecting defects and part orientations.",
-        "estimated_steps": 4,
-        "dependencies": ["Analyze the current manufacturing line to identify critical inspection and sorting points."],
-        "step": "setup_sensors",
-        "params": {{
-          "sensor_type": "3D vision",
-          "detection_threshold": "high"
-        }}
-      }},
-      {{
-        "description": "Program robotic arms to pick defective items and place them into the rejection bin.",
+        "description": "Analyze the defect pattern over time and assess root causes.",
         "estimated_steps": 3,
-        "dependencies": ["Configure vision sensors and 3D cameras for detecting defects and part orientations."],
-        "step": "program_pick_place",
+        "dependencies": ["Query product defect statistics from the manufacturing database."],
+        "step": "deep_reasoning",
         "params": {{
-          "target_bin": "rejection",
-          "precision_level": "0.5 mm"
+          "strategy": "cot",
+          "input": "Analyze the increase in defect rate and suggest root causes."
         }}
       }},
       {{
-        "description": "Program robots to sort good items into categorized trays based on type.",
-        "estimated_steps": 3,
-        "dependencies": ["Program robotic arms to pick defective items and place them into the rejection bin."],
-        "step": "program_sort",
+        "description": "Generate final root cause summary and recommended actions.",
+        "estimated_steps": 1,
+        "dependencies": ["Analyze the defect pattern over time and assess root causes."],
+        "step": "final_assemble",
         "params": {{
-          "categories": ["type A", "type B", "type C"]
-        }}
-      }},
-      {{
-        "description": "Integrate the inspection and robotic sorting system with the main PLC and safety systems.",
-        "estimated_steps": 2,
-        "dependencies": ["Program robots to sort good items into categorized trays based on type."],
-        "step": "integrate_system",
-        "params": {{
-          "protocol": "Profinet",
-          "safety_cert": "SIL2"
-        }}
-      }},
-      {{
-        "description": "Perform end-to-end testing and calibrate cycle time to meet production throughput.",
-        "estimated_steps": 2,
-        "dependencies": ["Integrate the inspection and robotic sorting system with the main PLC and safety systems."],
-        "step": "test_calibrate",
-        "params": {{
-          "target_throughput": "500 units/hour"
+          "input": "Summarize findings and suggest corrective actions."
         }}
       }}
     ]
   }}
   
+  ---
+  
   ## TASK
-  Goal (from perception): {goal}
-
+  
+  Goal (from perception):  
+  {goal}
+  
+  ---
+  
   ## CONTEXT
-
-  ### Memory Context
-  Here are some memories of similar scenes in the past:
+  
+  ### Memory Context  
+  These are retrieved examples or notes from past similar tasks:  
   {memory_context}
-
-  ### Predicted World States
-  The following are the possible states of different actions:
+  
+  ### Predicted World States  
+  The system model suggests the following possible effects from known actions:  
   {predicted_states}
+  
+  ---
+  
+  ## ALLOWED STEPS
+  
+  Only use the following high-level action types (called "steps"):
+  🟢 **CRITICAL CONSTRAINT**
+  
+  Choose the action `step` strictly from the list below.  
+  Each subtask must use:
+  - A `step` from the allowed list
+  - A structured `params` dict containing:
+      - tool → for step "tool_use"
+      - strategy → for step "deep_reasoning" or "primitive_reasoning"
+  
+  ❌ DO NOT invent new steps or omit `params`.
 
-  ## CONSTRAINTS
-  Choose the action `step` strictly from the list below; **DO NOT invent new steps**.
   {steps_block}
+    
+  Your task is to construct a plan using three high-level actions. Please follow these steps:
+  
+  First, choose high-level action categories from the following list as step:
+  tool_use
+  deep_reasoning
+  primitive_reasoning
+  
+  Next, for selected high-level action, choose one or more corresponding low-level actions from within that category as params. 
+  For example:
+  If you chose tool_use, you may select from: type_letter, echo.
+  If you chose deep_reasoning, possible options include: cot, tot, dspy_verify, etc.
+  
+  Similarly, primitive_reasoning includes many of the same methods as deep reasoning, but used in a non-iterative fashion.
+  
+  Important constraints:
+  Sub-actions must belong to the selected high-level category.
+  type_letter and echo are strictly limited to the tool_use category.
+  Your selection of steps should work together to solve a coherent task.
+  
+  Each subtask must:
+  - Choose a `step` from the list above
+  - Specify a corresponding tool or reasoning `strategy` inside `params`
+  - NEVER invent new step names
+  
+  ---
   
   ## OUTPUT FORMAT
+  
   {format_instructions}
-
-  Remember: Only return JSON. Each subtask must include fields: 
-  - description, 
-  - estimated_steps, 
-  - dependencies, 
-  - step, 
-  - params
-
+  
+  You MUST return a valid JSON object of the following format:
+  - Root key `"subtasks"` maps to a list of one or more subtasks
+  - Each subtask contains:
+    - `description`: what the step accomplishes
+    - `estimated_steps`: how many steps required to execute
+    - `dependencies`: names or descriptions of prior subtasks (empty if none)
+    - `step`: one of: "tool_use", "deep_reasoning", "primitive_reasoning", "final_assemble"
+    - `params`: structured parameters:
+      - For `tool_use`: `{{"tool": <name>, "params": {{...}}}}`
+      - For `deep_reasoning`: `{{"strategy": <reasoner>, "input": <...>}}`
+      - For `primitive_reasoning`: `{{"strategy": <planner>, "goal": <...>}}`
+      - For `final_assemble`: `{{"input": <context or synthesis intent>}}`
+  
+  ---
+  
+  ### REMEMBER:
+  
+  - Only return valid JSON.
+  - Subtasks must conform strictly to schema.
+  - No free-form explanation or invented steps.
 metadata:
   author: "10045"
   version: "v1"

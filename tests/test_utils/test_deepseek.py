@@ -16,7 +16,7 @@ from typing import TypedDict, List
 # ========== Third-Party Packages ==========
 from langchain.chains import LLMChain
 from langchain.prompts import PromptTemplate
-from utils.deepseek_llm import DeepSeekLLM
+from src.utils import DeepSeekLLM
 from openai import OpenAI
 from openai.types.chat import (
     ChatCompletionMessageParam,

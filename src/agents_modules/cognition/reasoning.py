@@ -165,8 +165,8 @@ class MemoryAwareReasoner(ReasoningStrategy):
     # ------------------------------------------------------------------ #
     #                       Public API Methods
     # ------------------------------------------------------------------ #
+    @staticmethod
     def gather_context(
-        self,
         ctx: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if ctx is None:
@@ -1347,7 +1347,7 @@ REASONER_FACTORY: Dict[str, type[ReasoningStrategy]] = {
     "cot": CoTReasoner,
     "tot": ToTReasoner,
     "dspy_cot": DSPyCoTReasoner if _DSPY_AVAILABLE else None,
-    #"dspy_react": DSPyReActReasoner if _DSPY_AVAILABLE else None,
+    "dspy_react": DSPyReActReasoner if _DSPY_AVAILABLE else None,
     "dspy_verify": DSPyVerifyReasoner if _DSPY_AVAILABLE else None,
     "dspy_bon": DSPyBestOfNReasoner if _DSPY_AVAILABLE else None,
     "dspy_mcc": DSPyMultiChainCompareReasoner if _DSPY_AVAILABLE else None,

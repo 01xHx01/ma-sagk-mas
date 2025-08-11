@@ -1,0 +1,36 @@
+template: |
+    You are a planning agent tasked with producing a valid PDDL plan.
+
+    Task:
+    {question}
+
+    Context:
+    {context_snips}
+
+    Reasoning trace:
+    {reasoning_trace}
+
+    Provide:
+    - A natural language summary of the goal.
+    - A PDDL-formatted plan string.
+
+    Example:
+    ---
+    Task: Move the green block to the goal position.
+
+    Reasoning trace:
+    strategy: use block-world knowledge and simple stack operations.
+
+    Output:
+    {{
+      "execution_mode": "pddl",
+      "answer": "The goal is to move the green block to the target.",
+      "pddl_plan": "(:init (at blockA loc1)) (:goal (at blockA goal))"
+    }}
+    ---
+
+    {format_instructions}
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/24"

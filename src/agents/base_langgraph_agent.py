@@ -12,121 +12,101 @@
 
 # ========== Standard Library ==========
 from abc import ABC, abstractmethod
-from typing import Any, Dict
+from typing import Any, Dict, Literal, Optional, TypedDict
+from pydantic import BaseModel
 
 # ========== Third-Party Packages ==========
-from langchain_core.runnables import Runnable, RunnableLambda
 from langgraph.graph import StateGraph
-
-
-# ========== Internal Application Modules ==========
-
-# ===================================================================
-#                             ENVIRONMENT & INITIALIZATION
-# ===================================================================
-
-# ===================================================================
-#                             UTILS & TYPES
-# ===================================================================
 
 # ===================================================================
 #                             CLASS: ClassName
 # ===================================================================
-class BaseLangGraphAgent(ABC):
-    def __init__(self,
-                 name: str,
-                 profile=None,
-                 perception=None,
-                 memory=None,
-                 cognition=None,
-                 world_model=None,
-                 action_system=None):
-        self.name = name
-        self.profile = profile or self.default_profile()
-        self.perception = perception
+class GraphAgent(ABC):
+    """
+    Base class for agents powered by LangGraph.
+
+    Simplified from ExperimentalAgent:
+    - Removed GUI perception, human-review, experiment logger.
+    - Retained: Profile / Memory / Cognition / WorldModel / ActionSystem.
+    - Subclasses must implement `build_graph()` to define internal state graph.
+    """
+
+    class AgentState(TypedDict):
+        """
+        Lightweight agent state passed through LangGraph.
+
+        Attributes:
+            world_state (dict): Current state of the simulated environment.
+            input (Any): Input to the agent at the beginning of the episode.
+            output (Any): Final output after reasoning and action.
+            loop_count (int): Step counter for loop-limited execution.
+            status (Literal): Execution status of the agent.
+        """
+        world_state: Optional[Dict[str, Any]]
+        input: Optional[Any]
+        output: Optional[Any]
+        loop_count: Optional[int]
+        status: Optional[Literal["init", "running", "done"]]
+
+    def __init__(
+        self,
+        profile,
+        world_model,
+        memory=None,
+        cognition=None,
+        action_sys=None,
+        *,
+        max_loops: int = 20,
+        llm_temperature: float = 0.0
+    ):
+        """
+        Initialize the core agent components.
+
+        Args:
+            profile: Agent's static role/identity definition.
+            world_model: WorldModel interface (perception + belief system).
+            memory: Optional memory system.
+            cognition: Optional reasoning/decision-making module.
+            action_sys: Optional system for action generation.
+            max_loops (int): Max reasoning cycles allowed per episode.
+            llm_temperature (float): Temperature setting for internal LLM use.
+        """
+        self.profile = profile
+        self.world_model = world_model
         self.memory = memory
         self.cognition = cognition
-        self.world_model = world_model
-        self.action_system = action_system
+        self.action_sys = action_sys
+        self.max_loops = max_loops
+        self.llm_temperature = llm_temperature
 
-        self.mental_state = {
-            "mem": getattr(self.memory, "stm", {}),
-            "wm": self.world_model,
-            "emo": {},
-            "goal": {},
-            "rew": {}
-        }
-
-    # ----------------- Profiling -----------------
-    def describe(self) -> str:
-        return self.profile.to_dict()
-
-    def default_profile(self):
-        from src.agents_modules.profiling import Profile
-        return Profile.default()
-
-    # ----------------- Perception Node -----------------
-    def perception_node(self) -> Runnable:
-        return RunnableLambda(self.perceive)
+        # Subclasses must define self.graph via build_graph()
+        self.graph = self.build_graph()
 
     @abstractmethod
-    def perceive(self, input_data: Any) -> Dict[str, Any]:
-        raise NotImplementedError
+    def build_graph(self):
+        """
+        Build and return the compiled LangGraph object.
 
-    # ----------------- Cognition Node -----------------
-    def cognition_node(self) -> Runnable:
-        return RunnableLambda(self.think)
+        This defines the agent's reasoning/action flow.
+        """
+        sg = StateGraph(self.AgentState)
+        return sg.compile()
 
-    @abstractmethod
-    def think(self, observation: Dict[str, Any]) -> Dict[str, Any]:
-        raise NotImplementedError
+    async def run_once(self, input_: Any = None) -> Dict[str, Any]:
+        """
+        Execute the agent's reasoning graph for one episode.
 
-    @abstractmethod
-    def reasoning(self, observation: Dict[str, Any]) -> Dict[str, Any]:
-        raise NotImplementedError
+        Args:
+            input_ (Any): Input to the episode (e.g., world observation).
 
-    @abstractmethod
-    def planning(self, goal: str) -> Any:
-        raise NotImplementedError
+        Returns:
+            Dict[str, Any]: Final agent state after graph execution.
+        """
+        if isinstance(input_, dict):
+            initial_state = self.AgentState(**input_)
+        else:
+            initial_state = self.AgentState(input=input_)
 
-    @abstractmethod
-    def learning(self, observation, thought, action, result):
-        raise NotImplementedError
+        result = await self.graph.ainvoke(initial_state)
 
-    # ----------------- Memory -----------------
-    def memory_node(self) -> Runnable:
-        return RunnableLambda(self.memory_process)
-
-    @abstractmethod
-    def memory_process(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        raise NotImplementedError
-
-    # ----------------- World Model -----------------
-    def world_model_node(self) -> Runnable:
-        return RunnableLambda(self.update_world_model)
-
-    @abstractmethod
-    def update_world_model(self, facts: Dict[str, Any]) -> Dict[str, Any]:
-        raise NotImplementedError
-
-    # ----------------- Action System -----------------
-    def action_node(self) -> Runnable:
-        return RunnableLambda(self.act)
-
-    @abstractmethod
-    def act(self, plan_or_intent: Dict[str, Any]) -> Dict[str, Any]:
-        raise NotImplementedError
-
-    # ----------------- Feedback + Reflexion -----------------
-    @abstractmethod
-    def apply_feedback(self, failed_action: str, feedback_data: dict) -> None:
-        raise NotImplementedError
-
-    @abstractmethod
-    def update_meta_strategy(self, result: Dict[str, Any]) -> None:
-        raise NotImplementedError
-
-    # ----------------- LangGraph Graph 构建 -----------------
-    @abstractmethod
-    def define_graph(self) -> StateGraph:
-        raise NotImplementedError
+        return result

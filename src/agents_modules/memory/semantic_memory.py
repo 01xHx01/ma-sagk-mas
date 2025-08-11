@@ -5,7 +5,7 @@
 # ========== Standard Library ==========
 import os
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Union
 from datetime import datetime, timezone
 
 # ========== Third-Party Packages ==========
@@ -13,10 +13,9 @@ from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 
 # ========== Internal Application Modules ==========
-from .memory_item import MemoryItem
-from utils.qdrant_store import QdrantStore
-from config import SEMANTICS_MEMORY_DEFAULT_CFG, LOG_DIR
-
+from src.schemas.memory_item import MemoryItem
+from src.utils.qdrant_store import QdrantStore
+from config import SEMANTICS_MEMORY_DEFAULT_CFG
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -72,7 +71,7 @@ class SemanticMemory:
             db_path = SEMANTICS_MEMORY_DEFAULT_CFG["semantic_db"]
     ):
         self.db_path = db_path
-        self.index_file = os.path.join(db_path, "index.faiss")
+        self.index_file = os.path.join(db_path, "index_faiss.faiss")
         self.embedding = embedding
 
         if os.path.exists(self.index_file):
@@ -157,9 +156,12 @@ class SemanticMemoryQdrant:
         logger.info("[SemanticMemoryQdrant] SemanticMemoryQdrant initialized with global embedding.")
 
     # ---------- Add ----------
-    def add(self, item: MemoryItem) -> None:
-        logger.debug("[SemanticMemoryQdrant] Adding item: %s", item.content[:50] + ("..." if len(item.content) > 50 else ""))
-        doc = Document(page_content=item.content, metadata=_build_meta_from_item(item))
+    def add(self, item: Union[str,MemoryItem]) -> None:
+        if isinstance(item, str):
+            doc = Document(page_content=item)
+        else:
+            logger.debug("[SemanticMemoryQdrant] Adding item: %s", item.content[:50] + ("..." if len(item.content) > 50 else ""))
+            doc = Document(page_content=item.content, metadata=_build_meta_from_item(item))
         self.store.add_documents([doc])
         logger.info("[SemanticMemoryQdrant] Document added to Qdrant store: task_id=%s", item.task_id)
 

@@ -11,8 +11,8 @@
 # ========== Standard Library ==========
 from __future__ import annotations
 import threading
-import json, time, os
-from typing import Dict, List, Any, Tuple, Optional
+import json, time
+from typing import Dict, List, Any, Tuple, Optional, Union
 
 # ========== Third-Party Packages ==========
 import logging
@@ -25,7 +25,8 @@ from sentence_transformers import SentenceTransformer
 
 # ========== Internal Application Modules ==========
 from .memory_filter import MemoryFilter
-from .memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
+from src.schemas.learning_schema import FewShotExample
 from src.agents_modules.reflection_pool import ReflectionPool
 from config import (
     SHORT_TERM_MEMORY_DEFAULT_CFG,
@@ -134,10 +135,53 @@ class ShortTermMemory:
                     item.content[:50])
         return idx
 
+    def add_fewshot(
+            self,
+            example: FewShotExample,
+            task_id: str,
+            profile
+    ):
+        """
+        Wrap a FewShotExample as a MemoryItem and add it in STM
+        (for future scoring, review, or uploading).
+        """
+        logger.info(f"[STM] 📥 Storing few-shot example for task_id='{task_id}'")
+
+        content = f"Input: {example.example_input}\nOutput: {example.example_output}"
+        if example.correction_note:
+            content += f"\nCorrection: {example.correction_note}"
+
+        meta = {
+            "type": "fewshot",
+            "task_type": example.task_type,
+            "strategy": example.strategy,
+            "scenario": getattr(example, "scenario", ""),
+            "context_hint": example.context_hint or ""
+        }
+
+        agent_id = profile.basic.name
+        item = MemoryItem(
+            agent_id=agent_id,
+            ts=int(time.time()),
+            task_id=task_id,
+            type="fewshot",
+            content=content,
+            meta=meta,
+            layer="STM",
+        ) # type: ignore
+
+        logger.debug(f"[STM] MemoryItem content preview:\n{content[:150]}...")
+        logger.debug(f"[STM] Metadata: {meta}")
+
+        self.add(item)
+        self.internal_reflections.append(item)
+        logger.info(f"[STM] ✅ Few-shot stored successfully (task_id={task_id})")
+
     def add_reflection(
             self,
             reflection: MemoryItem
     ):
+        self.add(reflection)
         self.internal_reflections.append(reflection)
         logger.info("[STM] Added internal reflection: preview=%s", reflection.content[:50])
 
@@ -150,19 +194,148 @@ class ShortTermMemory:
     # ------------------------------------------------------------------ #
     def query(self,
               query: str,
-              k: int = 3
+              k: int = 3,
+              meta_filter: Optional[Dict[str, Any]] = None
               ) -> List[Dict[str, Any]]:
         """
         Perform a similarity query in the STM vector index
         """
         if not (self.use_vectors and self.index):
             return []
-        docs_and_scores = self.index.similarity_search_with_score(query, k=k)
-        logger.info(f"[STM] Performed vector query: query='{query}', top_k={k}")
+
+        fetch_k = k * 5
+        docs_and_scores = self.index.similarity_search_with_score(
+            query,
+            k=k,
+            filter=meta_filter or {"type": {"$neq": "fewshot"}},
+            fetch_k=fetch_k,
+        )
+
+        logger.info(f"[STM] Performed vector query: query='{query}', top_k={k}, fetch_k={fetch_k}")
         return [{"text": d.page_content,
                  "meta": d.metadata,
                  "score": score}
                 for d, score in docs_and_scores]
+
+    def query_fewshots(
+            self,
+            query: str,
+            task_type: str,
+            strategy: str,
+            scenario: Optional[str] = None,
+            k: int = 3
+    ) -> List[FewShotExample]:
+        """
+        Retrieve semantically relevant few-shot examples from STM vector index.
+        Supports query + metadata filtering.
+        """
+        if not (self.use_vectors and self.index):
+            logger.warning("[STM] Vector search disabled or index not available.")
+            return []
+
+        filter_meta = {
+            "task_type": task_type,
+            "strategy": strategy,
+            "scenario": scenario or "",
+            "type": "fewshot"
+        }
+        if scenario:
+            filter_meta["scenario"] = scenario
+
+        logger.info(
+            f"[STM] 🔍 Querying top-{k} few-shots for task_type='{task_type}', strategy='{strategy}'"
+            + (f", scenario='{scenario}'" if scenario else "")
+        )
+        logger.debug(f"[STM] Filter metadata: {filter_meta}")
+        logger.debug(f"[STM] Query text (truncated): {query[:100]}...")
+
+        try:
+            docs_and_scores = self.index.similarity_search_with_score(
+                query=query,
+                k=k,
+                filter=filter_meta
+            )
+        except Exception as e:
+            logger.error(f"[STM] ❌ Vector search failed: {e}")
+            return []
+
+        results = []
+        for doc, score in docs_and_scores:
+            lines = doc.page_content.splitlines()
+            input_line = next((l for l in lines if l.startswith("Input:")), "")
+            output_line = next((l for l in lines if l.startswith("Output:")), "")
+            correction_line = next((l for l in lines if l.startswith("Correction:")), None)
+
+            example = FewShotExample(
+                task_type=task_type,
+                strategy=strategy,
+                scenario=doc.metadata.get("scenario", ""),
+                context_hint=doc.metadata.get("context_hint", ""),
+                example_input=input_line.replace("Input:", "").strip(),
+                example_output=output_line.replace("Output:", "").strip(),
+                correction_note=correction_line.replace("Correction:", "").strip() if correction_line else None
+            )
+            results.append(example)
+
+        logger.info(f"[STM] ✅ Retrieved {len(results)} few-shot examples (top-{k}).")
+        logger.debug(f"[STM] Top similarity scores: {[round(s, 4) for _, s in docs_and_scores]}")
+
+        return results
+
+    def query_with_filter(
+            self,
+            query: str,
+            k: int = 3,
+            meta_filter: Optional[Dict[str, Any]] = None,
+            parse_fewshot: bool = False
+    ) -> Union[List[Dict[str, Any]], List[FewShotExample]]:
+        """
+        Perform a filtered similarity query in STM.
+        - meta_filter: metadata constraints like {"type": "fewshot"}.
+        - parse_fewshot: if True, parse results into FewShotExample objects.
+        """
+        if not (self.use_vectors and self.index):
+            logger.warning("[STM] Vector index not available.")
+            return []
+
+        fetch_k = k * 5
+
+        try:
+            docs_and_scores = self.index.similarity_search_with_score(
+                query=query,
+                k=k,
+                filter=meta_filter,
+                fetch_k=fetch_k
+            )
+        except Exception as e:
+            logger.error(f"[STM] Vector search failed: {e}")
+            return []
+
+        if not parse_fewshot:
+            return [
+                {"text": doc.page_content, "meta": doc.metadata, "score": score}
+                for doc, score in docs_and_scores
+            ]
+
+        results = []
+        for doc, score in docs_and_scores:
+            lines = doc.page_content.splitlines()
+            input_line = next((l for l in lines if l.startswith("Input:")), "")
+            output_line = next((l for l in lines if l.startswith("Output:")), "")
+            correction_line = next((l for l in lines if l.startswith("Correction:")), None)
+
+            example = FewShotExample(
+                task_type=doc.metadata.get("task_type", ""),
+                strategy=doc.metadata.get("strategy", ""),
+                scenario=doc.metadata.get("scenario", ""),
+                context_hint=doc.metadata.get("context_hint", ""),
+                example_input=input_line.replace("Input:", "").strip(),
+                example_output=output_line.replace("Output:", "").strip(),
+                correction_note=correction_line.replace("Correction:", "").strip() if correction_line else None
+            )
+            results.append(example)
+
+        return results
 
     # ------------------------------------------------------------------ #
     #                       Generate snapshot for specific task
@@ -253,29 +426,37 @@ class ShortTermMemory:
                 forgotten += 1
         logger.info(f"[STM] Forgotten {forgotten} items (threshold={self.forget_thr}).")
 
-    def gate_to_reflection_pool(self)  -> List[MemoryItem]:
-        """
-        Filter memory items in STM according to conditions
-        and migrate them to the reflection pool
-        """
+    def gate_to_long_term_memory(self, k: int = 100)  -> List[MemoryItem]:
         pushed: List[MemoryItem] = []
+        migrated_count = 0
+
         for key in self._scan_valid_keys():
+            if migrated_count >= k:
+                break
+
             raw = self.r.get(key)
-            if not raw: continue
-            itm = MemoryItem.from_json(json.loads(raw))
-            itm.update_item_scores()
-            logger.info(
-                f"[STM] check item: "
-                f"quality={itm.quality_score:.3f}  "
-                f"privacy={itm.privacy_score:.3f}"
-                f"value={itm.value_score}"
-            )
-            if self.filter_obj and self.filter_obj.filter(itm):
+            if not raw:
+                continue
+
+            try:
+                itm = MemoryItem.from_json(json.loads(raw))
+                itm.update_item_scores()
+
+                logger.info(
+                    "[STM] Check item: quality=%.3f, privacy=%.3f, value=%.3f",
+                    itm.quality_score, itm.privacy_score, itm.value_score
+                )
+
                 pushed.append(itm)
                 self.r.delete(key)
                 logger.info("[STM] Migrated item to reflection pool: key=%s", key)
-        logger.info(f"[STM] Migrated {len(pushed)} items to reflection pool.")
+                migrated_count += 1
 
+            except Exception as e:
+                logger.warning("[STM] Failed to process item: key=%s, error=%s", key, str(e))
+                continue
+
+        logger.info("[STM] Migrated %d items to reflection pool.", migrated_count)
         return pushed
 
     def _reflection_loop(self):
@@ -382,9 +563,6 @@ class ShortTermMemory:
     # ------------------------------------------------------------------ #
     #                       Utility Methods / Static Helpers
     # ------------------------------------------------------------------ #
-    def set_filter(self, filter_obj: MemoryFilter):
-        self.filter_obj = filter_obj
-
     def _scan_valid_keys(self):
         """Traverse valid keys in STM (skip counter keys)"""
         for k in list(self.r.scan_iter(f"{self.prefix}:*")):

@@ -11,8 +11,8 @@
 # ===================================================================
 from typing import Dict, Any
 import json
-from utils.phi2_encoder import call_phi2
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.utils.phi2_encoder import call_phi2
+from src.schemas.memory_item import MemoryItem
 
 # ===================================================================
 #                             ENRICH NODE

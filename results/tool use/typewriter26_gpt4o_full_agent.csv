@@ -1,0 +1,2 @@
+split,count,TSR,CT_mu,S_pm,MR@3,success_rate,progress_rate,expected_step_accuracy,tool_grounding_accuracy,steps,tool_calls,latency_sec,token_usage,cost_usd,human_interventions,predicted_state_match,memory_p_at_3_mean,overrun_steps
+basic,90,0.9777777777777777,17.724116666666667,0.0,0.0,0.9777777777777777,0.0,0.0,0.0,6.622222222222222,0.0,17.724116666666667,0.0,0.0,0.0,0.0,0.0,6.622222222222222

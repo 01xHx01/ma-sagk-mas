@@ -6,7 +6,7 @@
 import logging
 import json
 import re
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Literal
 from pydantic import BaseModel, Field
 
 # ========== Third-Party Packages ==========
@@ -23,6 +23,7 @@ from src.prompts.prompt_registry import (
     GOT_PROMPT,
     SELF_REFINE_PROMPT,
     CONSTRAINT_DRIVEN_PROMPT,
+    GOT_ASSEMBLE_PROMPT,
 )
 # ===================================================================
 #                             Environment & default constants
@@ -43,23 +44,34 @@ class MultiSimpleSubtasksSchema(BaseModel):
 class SubtaskSchema(BaseModel):
     description: str = Field(
         ...,
-        description="Description of the subtask"
+        description="Human-readable description of the subtask"
     )
     estimated_steps: int = Field(
         ...,
-        description="Estimated steps needed to complete"
+        description="Estimated number of reasoning or action steps required"
     )
     dependencies: List[str] = Field(
         default_factory=list,
-        description="Optional list of subtask dependencies"
+        description="Optional list of other subtask descriptions this one depends on"
     )
-    step: str = Field(
+    step: Literal[
+        "tool_use",
+        "deep_reasoning",
+        "primitive_reasoning",
+        "final_assemble"
+    ] = Field(
         ...,
-        description="Executable action step name"
+        description="Execution step type for this subtask"
     )
     params: Dict[str, Any] = Field(
         default_factory=dict,
-        description="Params for action"
+        description=(
+            "Step-specific parameters:\n"
+            "- For tool_use: {{'tool': <tool_name>, 'params': ...}}\n"
+            "- For deep_reasoning: {{'strategy': <reasoner>, 'input': <question>}}\n"
+            "- For primitive_reasoning: {{'strategy': <reasoner>, 'goal': <task_goal>}}\n"
+            "- For final_assemble: {{'input': <summary or output hint>}}"
+        )
     )
     meta: Optional[Dict[str, Any]] = Field(
         default_factory=dict,
@@ -74,25 +86,60 @@ def _extract_content(out: Any) -> str:
 
 
 def _get_subtasks_from_plan(
-        parsed,
-        planner_name: str,
-        available_steps: list[str]
+    parsed,
+    planner_name: str,
+    available_steps: Dict[str, List[str]]
 ) -> List[Dict]:
+    if isinstance(available_steps, list):
+        available_steps = {name: [] for name in available_steps}
+
     subtasks = []
+
     for sub in parsed.subtasks:
-        if sub.step not in available_steps:
-            logger.warning(f"[{planner_name}] Discarding subtask with invalid step: {sub.step}")
-            continue
+        step = sub.step
+        params = sub.params or {}
+
+        # Always allow 'final_assemble' without checking availability
+        if step != "final_assemble":
+            if step not in available_steps:
+                logger.warning(f"[{planner_name}] Discarding subtask with invalid step: '{step}'")
+                continue
+
+            if step == "tool_use":
+                tool_name = params.get("tool")
+                if tool_name not in available_steps[step]:
+                    logger.warning(f"[{planner_name}] Discarding tool_use with invalid tool: '{tool_name}'")
+                    continue
+
+            elif step in {"deep_reasoning", "primitive_reasoning"}:
+                strategy = params.get("strategy")
+                if strategy not in available_steps[step]:
+                    logger.warning(f"[{planner_name}] Discarding {step} with invalid strategy: '{strategy}'")
+                    continue
+
         subtasks.append({
             "description": sub.description,
             "estimated_steps": sub.estimated_steps,
             "dependencies": sub.dependencies,
-            "step": sub.step,
-            "params": sub.params,
-            "meta": sub.meta,
+            "step": step,
+            "params": params,
+            "meta": sub.meta or {}
         })
+
     return subtasks
 
+def _format_available_steps(available_steps: Dict[str, List[str]]) -> str:
+    if not available_steps:
+        return "- (no actions)"
+
+    blocks = []
+    for top_level, sub_steps in available_steps.items():
+        if not sub_steps:
+            blocks.append(f"- {top_level}: (no options)")
+        else:
+            formatted_subs = "\n".join(f"    - {s}" for s in sub_steps)
+            blocks.append(f"- {top_level}:\n{formatted_subs}")
+    return "\n".join(blocks)
 
 def _prompt_constructor(
         goal,
@@ -102,19 +149,20 @@ def _prompt_constructor(
         plan_schema_class,
         llm,
 ):
-    steps_block = "\n".join(f"- {step}" for step in available_steps) or "- (no actions)"
+    steps_block = _format_available_steps(available_steps)
 
     base_parser = PydanticOutputParser(pydantic_object=plan_schema_class)
     parser = OutputFixingParser.from_llm(parser=base_parser, llm=llm)
 
     prompt = PromptTemplate(
         template=prompt_template,
-        input_variables=["goal", "memory_context", "predicted_states", "steps_block"],
+        input_variables=["goal","profile", "memory_context", "predicted_states", "steps_block"],
         partial_variables={"format_instructions": parser.get_format_instructions()}
     )
 
     formatted_prompt = prompt.format(
         goal=goal,
+        profile=context.get("profile", None),
         memory_context=context.get("memory_context", ""),
         predicted_states=context.get("predicted_states", ""),
         steps_block=steps_block,
@@ -131,7 +179,7 @@ class BasePlanner:
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         raise NotImplementedError("Must implement in subclass.")
 
@@ -144,7 +192,7 @@ class LeastToMostPlanner(BasePlanner):
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         logger.info(f"[LeastToMostPlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[LeastToMostPlanner] Context: {json.dumps(context, ensure_ascii=False)}")
@@ -159,12 +207,12 @@ class LeastToMostPlanner(BasePlanner):
             llm = llm,
         )
 
-        logger.debug(f"[LeastToMostPlanner] Formatted prompt preview: {formatted_prompt[:500]}...")
+        logger.debug(f"[LeastToMostPlanner] Formatted prompt preview: {formatted_prompt}...")
 
         try:
             llm_output = llm.invoke(formatted_prompt)
             content = _extract_content(llm_output).strip()
-            logger.debug(f"[LeastToMostPlanner] Raw LLM output: {content[:500]}...")
+            logger.debug(f"[LeastToMostPlanner] Raw LLM output: {content}...")
             parsed = parser.parse(content)
 
             subtasks = _get_subtasks_from_plan(
@@ -195,7 +243,7 @@ class FewShotPlanner(BasePlanner):
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         logger.info(f"[FewShotPlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[FewShotPlanner] Context: {json.dumps(context, ensure_ascii=False)}")
@@ -215,7 +263,7 @@ class FewShotPlanner(BasePlanner):
         try:
             llm_output = llm.invoke(formatted_prompt)
             content = _extract_content(llm_output).strip()
-            logger.debug(f"[FewShotPlanner] Raw LLM output: {content[:500]}...")
+            logger.debug(f"[FewShotPlanner] Raw LLM output: {content}...")
             parsed = parser.parse(_extract_content(content))
 
             subtasks = _get_subtasks_from_plan(
@@ -245,7 +293,7 @@ class CoTDecompPlanner(BasePlanner):
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         logger.info(f"[CoTDecompPlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[CoTDecompPlanner] Context: {json.dumps(context, ensure_ascii=False)}")
@@ -265,7 +313,7 @@ class CoTDecompPlanner(BasePlanner):
         try:
             llm_output = llm.invoke(formatted_prompt)
             content = _extract_content(llm_output).strip()
-            logger.debug(f"[CoTDecompPlanner] Raw LLM output: {content[:500]}...")
+            logger.debug(f"[CoTDecompPlanner] Raw LLM output: {content}...")
             parsed = parser.parse(_extract_content(content))
 
             subtasks = _get_subtasks_from_plan(
@@ -296,7 +344,7 @@ class FastMinimalPlanner(BasePlanner):
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         logger.info(f"[FastMinimalPlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[FastMinimalPlanner] Available steps: {available_steps}")
@@ -307,20 +355,21 @@ class FastMinimalPlanner(BasePlanner):
         steps_block = "\n".join(f"- {step}" for step in available_steps) or "- (no actions)"
         prompt = PromptTemplate(
             template=FAST_MINIMAL_PROMPT,
-            input_variables=["goal", "steps_block"],
+            input_variables=["profile","goal", "steps_block"],
             partial_variables={"format_instructions": parser.get_format_instructions()}
         )
 
         formatted_prompt = prompt.format(
+            profile = context.get("profile", None),
             goal=goal,
             steps_block=steps_block,
         )
-        logger.debug(f"[FastMinimalPlanner] Formatted prompt preview: {formatted_prompt[:500]}...")
+        logger.debug(f"[FastMinimalPlanner] Formatted prompt preview: {formatted_prompt}...")
 
         try:
             llm_output = llm.invoke(formatted_prompt)
             content = _extract_content(llm_output).strip()
-            logger.debug(f"[FastMinimalPlanner] Raw LLM output: {content[:500]}...")
+            logger.debug(f"[FastMinimalPlanner] Raw LLM output: {content}...")
 
             parsed = parser.parse(_extract_content(content))
             subtasks = _get_subtasks_from_plan(
@@ -354,7 +403,7 @@ class GoTPlanner(BasePlanner):
             goal: str,
             context: Dict[str, Any],
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> List[Dict]:
         logger.info(f"[GoTPlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[GoTPlanner] Context: {json.dumps(context, ensure_ascii=False)}")
@@ -363,14 +412,17 @@ class GoTPlanner(BasePlanner):
         max_depth = 3
         max_branch = 3
 
+        profile = context.get("profile", None)
+
         memory_context = json.dumps(context.get("memory_context", {}), ensure_ascii=False, indent=2)
         predicted_states = json.dumps(context.get("predicted_states", {}), ensure_ascii=False, indent=2)
 
         context_summary = (
+            f"### Your capabilities profile are ###\n{profile}\n\n"
             f"### Memory Context ###\n{memory_context}\n\n"
             f"### Predicted World States ###\n{predicted_states}\n\n"
         )
-        logger.debug(f"[GoTPlanner] Context summary preview: {context_summary[:500]}...")
+        logger.debug(f"[GoTPlanner] Context summary preview: {context_summary}...")
 
         root_id = self.got_manager.add_thought(
             content=goal,
@@ -406,8 +458,9 @@ class GoTPlanner(BasePlanner):
             node = ThoughtNode.model_validate(node_data)
             assigned_step = self._assign_action(node.content, available_steps)
 
-            if assigned_step == "default_action":
-                logger.warning(f"[GoTPlanner] ⚠️ No matching step for content: { _extract_content(node)}. Using default_action.")
+            if assigned_step not in {"tool_use", "deep_reasoning", "primitive_reasoning", "final_assemble"}:
+                logger.warning(f"[GoTPlanner] ⚠️ Invalid step '{assigned_step}' → fallback to 'primitive_reasoning'")
+                assigned_step = "primitive_reasoning"
 
             params = {"info": node.content, "auto_generated": True}
 
@@ -429,8 +482,13 @@ class GoTPlanner(BasePlanner):
                 "meta": subtask.meta
             })
 
-        logger.info(f"[GoTPlanner] ✅ Decomposition complete. Generated {len(subtasks)} subtasks.")
-        return subtasks
+        final_subtasks = self._llm_assemble_prune(
+            subtasks=subtasks,
+            context_summary=context_summary,
+            llm=llm
+        )
+        logger.info(f"[GoTPlanner] ✅ Decomposition complete. Generated {len(final_subtasks)} subtasks.")
+        return final_subtasks
 
     def _recursive_decompose(
             self,
@@ -463,23 +521,24 @@ class GoTPlanner(BasePlanner):
         )
         formatted_prompt = prompt.format(
             parent_content=parent_content,
-            steps_block="\n".join(f"- {step}" for step in available_steps),
+            steps_block=_format_available_steps(available_steps),
             max_branch=max_branch,
             context_summary=context_summary
         )
-        logger.debug(f"[GoTPlanner] Prompt preview (depth {depth}): {formatted_prompt[:500]}...")
+        logger.debug(f"[GoTPlanner] Prompt preview (depth {depth}): {formatted_prompt}...")
 
         try:
             llm_output = llm.invoke(formatted_prompt)
             llm_output_text = _extract_content(llm_output).strip()
-            logger.debug(f"[GoTPlanner] LLM output preview (depth {depth}): {llm_output_text[:500]}...")
+            llm_text = re.sub(r"```[a-zA-Z0-9]*\n([\s\S]*?)```", r"\1", llm_output_text)
+            logger.debug(f"[GoTPlanner] LLM output preview (depth {depth}): {llm_output_text}...")
 
-            if llm_output_text.startswith("{'") or llm_output_text.startswith("[{'"):
+            if llm_text.startswith("{'") or llm_text.startswith("[{'"):
                 logger.warning(
                     f"[GoTPlanner] Detected pseudo-JSON with single quotes, attempting to fix at depth {depth}")
-                llm_output_text = re.sub(r"'", '"', llm_output_text)
+                llm_text = re.sub(r"'", '"', llm_output_text)
 
-            json_obj = json.loads(llm_output_text)
+            json_obj = json.loads(llm_text)
 
             if isinstance(json_obj, list):
                 json_obj = {"subtasks": json_obj}
@@ -518,6 +577,61 @@ class GoTPlanner(BasePlanner):
 
         except Exception as e:
             logger.error(f"[GoTPlanner] ❌ Parsing failed at depth {depth}: {e}", exc_info=True)
+
+    def _llm_assemble_prune(
+            self,
+            subtasks: List[Dict],
+            context_summary: str,
+            llm
+    ) -> List[Dict]:
+        """
+        Use a language model (LLM) to process a list of subtasks by:
+        - clustering,
+        - pruning redundant or irrelevant entries,
+        - sorting them logically,
+        and finally producing a valid plan conforming to the PlanSchema.
+        """
+        logger.info("Starting LLM-based task assembly and pruning.")
+
+        # Setup the structured output parser
+        base_parser = PydanticOutputParser(pydantic_object=PlanSchema)
+        parser = OutputFixingParser.from_llm(parser=base_parser, llm=llm)
+        logger.debug("Initialized parsers with PlanSchema.")
+
+        # Prepare the prompt using the provided template and variables
+        prompt = PromptTemplate(
+            template=GOT_ASSEMBLE_PROMPT,
+            input_variables=["raw_subtasks", "context_summary"],
+            partial_variables={
+                "format_instructions": parser.get_format_instructions()
+            }
+        )
+        formatted_prompt = prompt.format(
+            raw_subtasks=json.dumps(subtasks, ensure_ascii=False, indent=2),
+            context_summary=context_summary
+        )
+        logger.debug("Formatted prompt ready for LLM.")
+
+        # Invoke the LLM with the formatted input
+        llm_output = llm.invoke(formatted_prompt)
+        logger.info("Received response from LLM.")
+
+        # Extract and parse the structured content
+        extracted_text = _extract_content(llm_output)
+        logger.debug("Extracted content from LLM output.")
+
+        try:
+            plan_obj: PlanSchema = parser.parse(extracted_text)
+            logger.info("Parsed LLM output into PlanSchema successfully.")
+        except Exception as e:
+            logger.error(f"Failed to parse LLM output: {e}")
+            raise
+
+        # Convert the plan into a list of dictionaries to match return format expectations
+        result = [task.model_dump() for task in plan_obj.subtasks]
+        logger.info(f"Returning {len(result)} structured subtasks.")
+
+        return result
 
     @staticmethod
     def _assign_action(content, available_steps):
@@ -571,7 +685,7 @@ class SelfRefinePlanner(BasePlanner):
             goal: str,
             context: dict,
             llm,
-            available_steps: list[str]
+            available_steps: Dict[str, List[str]]
     ) -> list[dict]:
         logger.info(f"[SelfRefinePlanner] 🚀 Start decomposition | Goal: {goal}")
         logger.debug(f"[SelfRefinePlanner] Context: {json.dumps(context, ensure_ascii=False)}")
@@ -585,7 +699,7 @@ class SelfRefinePlanner(BasePlanner):
         memory_context = json.dumps(context.get("memory_context", {}), ensure_ascii=False, indent=2)
         predicted_states = json.dumps(context.get("predicted_states", {}), ensure_ascii=False, indent=2)
         hint_str = "\n".join(memory_context) if memory_context else "No specific hints."
-        steps_block = "\n".join(f"- {step}" for step in available_steps) or "- (no actions)"
+        steps_block = _format_available_steps(available_steps)
 
         logger.debug(f"[SelfRefinePlanner] Memory context: {memory_context}")
         logger.debug(f"[SelfRefinePlanner] Predicted states: {predicted_states}")
@@ -593,20 +707,21 @@ class SelfRefinePlanner(BasePlanner):
         # ============== Draft prompt ==============
         draft_prompt = PromptTemplate(
             template=SELF_REFINE_PROMPT,
-            input_variables=["goal", "steps_block", "constraints", "hints"],
+            input_variables=["profile","goal", "steps_block", "constraints", "hints"],
             partial_variables={"format_instructions": parser.get_format_instructions()},
         )
         formatted_draft = draft_prompt.format(
+            profile=context.get("profile", None),
             goal=goal,
             steps_block=steps_block,
             constraints=predicted_states,
             hints=hint_str,
         )
-        logger.debug(f"[SelfRefinePlanner] Draft prompt preview: {formatted_draft[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Draft prompt preview: {formatted_draft}...")
 
         draft_output = llm.invoke(formatted_draft)
         draft_text = _extract_content(draft_output).strip()
-        logger.debug(f"[SelfRefinePlanner] Draft LLM output preview: {draft_text[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Draft LLM output preview: {draft_text}...")
 
         # ============== Feedback prompt ==============
         feedback_prompt_str = (
@@ -619,11 +734,11 @@ class SelfRefinePlanner(BasePlanner):
             input_variables=["draft"]
         )
         formatted_feedback = feedback_prompt.format(draft=draft_text)
-        logger.debug(f"[SelfRefinePlanner] Feedback prompt preview: {formatted_feedback[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Feedback prompt preview: {formatted_feedback}...")
 
         feedback_output = llm.invoke(formatted_feedback)
         feedback_text = _extract_content(feedback_output).strip()
-        logger.debug(f"[SelfRefinePlanner] Feedback LLM output preview: {feedback_text[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Feedback LLM output preview: {feedback_text}...")
 
         # ============== Refine prompt ==============
         refine_template = (
@@ -646,11 +761,11 @@ class SelfRefinePlanner(BasePlanner):
             draft=draft_text,
             feedback=feedback_text,
         )
-        logger.debug(f"[SelfRefinePlanner] Refine prompt preview: {formatted_refine[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Refine prompt preview: {formatted_refine}...")
 
         refine_output = llm.invoke(formatted_refine)
         refined_text = _extract_content(refine_output).strip()
-        logger.debug(f"[SelfRefinePlanner] Refine LLM output preview: {refined_text[:500]}...")
+        logger.debug(f"[SelfRefinePlanner] Refine LLM output preview: {refined_text}...")
 
         # ============== Parse final plan ==============
         try:
@@ -658,14 +773,38 @@ class SelfRefinePlanner(BasePlanner):
             logger.info(f"[SelfRefinePlanner] ✅ Successfully parsed final plan with {len(final_plan.subtasks)} subtasks.")
 
             subtasks = []
+
             for sub in final_plan.subtasks:
-                if sub.step not in available_steps:
-                    logger.warning(f"[SelfRefinePlanner] ⚠️ Step '{sub.step}' not in available_steps, skipping subtask: {sub.description}")
-                    continue
+                step = sub.step
+                params = sub.params or {}
+
+                # Allow 'final_assemble' even if not in available_steps
+                if step != "final_assemble":
+                    if step not in available_steps:
+                        logger.warning(
+                            f"[SelfRefinePlanner] ⚠️ Step '{step}' not in available_steps, skipping subtask: {sub.description}")
+                        continue
+
+                    # Extract identifier: tool or strategy
+                    if step == "tool_use":
+                        tool_name = params.get("tool")
+                        if tool_name not in available_steps[step]:
+                            logger.warning(
+                                f"[SelfRefinePlanner] ⚠️ Tool '{tool_name}' not in available_tools, skipping.")
+                            continue
+                    elif step in {"deep_reasoning", "primitive_reasoning"}:
+                        strategy_name = params.get("strategy")
+                        if strategy_name not in available_steps[step]:
+                            logger.warning(
+                                f"[SelfRefinePlanner] ⚠️ Reasoning strategy '{strategy_name}' not available, skipping.")
+                            continue
+
+                # Fill in defaults if needed
                 if sub.params is None:
                     sub.params = {}
                 if sub.meta is None:
                     sub.meta = {}
+
                 subtasks.append({
                     "description": sub.description,
                     "estimated_steps": sub.estimated_steps,
@@ -674,6 +813,7 @@ class SelfRefinePlanner(BasePlanner):
                     "params": sub.params,
                     "meta": sub.meta,
                 })
+
             logger.info(f"[SelfRefinePlanner] ✅ Returning {len(subtasks)} valid subtasks.")
             return subtasks
 
@@ -702,10 +842,11 @@ class ConstraintDrivenPlanner(BasePlanner):
         steps_block = "\n".join(f"- {step}" for step in available_steps) or "- (no actions)"
         prompt = PromptTemplate(
             template = CONSTRAINT_DRIVEN_PROMPT,
-            input_variables=["goal", "constraints", "memory_context", "predicted_states", "steps_block"],
+            input_variables=["profile","goal", "constraints", "memory_context", "predicted_states", "steps_block"],
             partial_variables={"format_instructions": parser.get_format_instructions()}
         )
         formatted_prompt = prompt.format(
+            profile=context.get("profile", None),
             goal = goal,
             constraints = constraints,
             memory_context=context.get("memory_context", ""),
@@ -713,12 +854,12 @@ class ConstraintDrivenPlanner(BasePlanner):
             steps_block=steps_block,
         )
 
-        logger.debug(f"[ConstraintDrivenPlanner] Formatted prompt preview: {formatted_prompt[:500]}...")
+        logger.debug(f"[ConstraintDrivenPlanner] Formatted prompt preview: {formatted_prompt}...")
 
         try:
             llm_output = llm.invoke(formatted_prompt)
             content = _extract_content(llm_output).strip()
-            logger.debug(f"[ConstraintDrivenPlanner] Raw LLM output: {content[:500]}...")
+            logger.debug(f"[ConstraintDrivenPlanner] Raw LLM output: {content}...")
 
             parsed = parser.parse(_extract_content(content))
 

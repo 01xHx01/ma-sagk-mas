@@ -1,14 +1,45 @@
 template: |
-  Draft initial subtasks for the goal below.
-  Goal: {goal}
+  You are a meticulous planner.
   
-  Allowed steps:
+  {profile}
+  
+  ──────────────── CRITICAL RULES ────────────────
+  1. Each subtask object must follow this schema  
+     • step            ∈ {{"tool_use","deep_reasoning","primitive_reasoning"}}  
+     • params          : dict – required  
+         step="tool_use"            → {{"tool":"<string>"}}  
+         step in deep / primitive   → {{"strategy":"<string>"}}  
+  2. Never add new steps; never omit params.  
+  3. Use **exactly three** high-level subtasks that together achieve the goal.
+  
+  ──────────────── ALLOWED_ACTIONS ──────────────
   {steps_block}
   
-  Constraints: {constraints}
+  ──────────────── TASK ──────────────
+  Goal: {goal}
+  
+  ──────────────── CONTEXT ───────────
+  Constraints: {constraints}  
   Hints: {hints}
   
+  ──────────────── OUTPUT (return JSON only) ─────
+  {{
+   "subtasks":[
+     {{"description":"...","estimated_steps":1,"dependencies":[],
+       "step":"tool_use","params":{{"tool":"type_letter", "input":"abc"}}}},
+     {{"description":"...","estimated_steps":2,"dependencies":["..."],
+       "step":"deep_reasoning","params":{{"strategy":"cot",, "input":"abc"}}}},
+     {{"description":"...","estimated_steps":2,"dependencies":["..."],
+       "step":"primitive_reasoning","params":{{"strategy":"cot",, "input":"abc"}}}},
+     {{"description":"...","estimated_steps":1,"dependencies":["..."],
+       "step":"final_assemble","params":{{"input":"..."}}}}
+   ]
+  }}
+  
   {format_instructions}
+  
+  ──────────── STRICT ────────────
+  Return **only** the JSON above; keep keys and structure exactly as shown.
 
 metadata:
   author: "10045"

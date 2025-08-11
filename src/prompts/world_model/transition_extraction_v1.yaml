@@ -1,0 +1,114 @@
+template: |
+  ## Role
+  You are a senior environment-modeling assistant specialised in robotics.
+
+  ## Task
+  Given an environment layout described in JSON, infer every fine-grained transition that a mobile robot could realistically perform.
+
+  * You may infer implicit micro-actions (e.g. "open_door" → "enter_room").
+  * Represent each transition as State → Action → State.
+  * In both `source_state` and `target_state`, keep only navigation-relevant keys (e.g. `location`, `orientation`, `carrying`).
+  * Return valid JSON that strictly follows the Pydantic schema referenced by {format_instructions} — no extra keys, no comments.
+
+  ## Environment layout
+  {layout}
+
+  ## Output
+  JSON only — no explanation.
+
+examples:
+  - layout_json: |-
+      {{
+        "rooms": [
+          {{"name": "Kitchen", "doors": ["Hallway"]}},
+          {{"name": "Hallway", "doors": ["Kitchen", "LivingRoom"]}},
+          {{"name": "LivingRoom", "doors": ["Hallway"]}}
+        ]
+      }}
+    assistant_response: |-
+      {{
+        "edges": [
+          {{
+            "source_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "Kitchen"}}
+            }},
+            "action": "open_door",
+            "target_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "Kitchen"}}
+            }},
+            "probability": 1.0,
+            "reward": 0.0
+          }},
+          {{
+            "source_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "Kitchen"}}
+            }},
+            "action": "move_to_Hallway",
+            "target_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "Hallway"}}
+            }},
+            "probability": 1.0,
+            "reward": 0.0
+          }},
+          {{
+            "source_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "Hallway"}}
+            }},
+            "action": "move_to_LivingRoom",
+            "target_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": "LivingRoom"}}
+            }},
+            "probability": 1.0,
+            "reward": 0.0
+          }}
+        ]
+      }}
+
+  - layout_json: |-
+      {{
+        "grid": {{"width": 2, "height": 2}},
+        "obstacles": [[0, 1]],
+        "start": [0, 0],
+        "goal": [1, 1]
+      }}
+    assistant_response: |-
+      {{
+        "edges": [
+          {{
+            "source_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": [0, 0]}}
+            }},
+            "action": "move_east",
+            "target_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": [1, 0]}}
+            }},
+            "probability": 1.0,
+            "reward": 0.0
+          }},
+          {{
+            "source_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": [1, 0]}}
+            }},
+            "action": "move_south",
+            "target_state": {{
+              "meta": {{"agent_name": "robot1"}},
+              "task_context": {{"location": [1, 1]}}
+            }},
+            "probability": 1.0,
+            "reward": 10.0
+          }}
+        ]
+      }}
+metadata:
+  author: "10045"
+  version: "v1"
+  created_at: "2025/7/22"

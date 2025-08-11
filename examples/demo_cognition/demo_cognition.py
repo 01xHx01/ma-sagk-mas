@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, END
 
 from src.agents_modules.cognition.reasoning import build_reasoner
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 from config import DEFAULT_COT_PROMPT
 from src.agents_modules.cognition.cognition_base import CognitionBase
 

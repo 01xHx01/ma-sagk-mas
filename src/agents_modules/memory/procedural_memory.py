@@ -5,15 +5,15 @@
 # ========== Standard Library ==========
 import logging
 from typing import Any, Dict, List
+from difflib import SequenceMatcher
 
 # ========== Third-Party Packages ==========
 from langchain_core.documents import Document
 
 # ========== Internal Application Modules ==========
-from .memory_item import MemoryItem
-from utils.neo4j_store import Neo4jStore
-from utils.qdrant_store import QdrantStore
-from config import PROCEDURE_MEMORY_DEFAULT_CFG, LOG_DIR
+from src.utils.neo4j_store import Neo4jStore
+from src.utils.qdrant_store import QdrantStore
+from config import PROCEDURE_MEMORY_DEFAULT_CFG
 
 # ===================================================================
 #                             Environment & default constants
@@ -45,18 +45,7 @@ class ProceduralMemory:
         for idx, step in enumerate(steps, 1):
             content_text += f"Step {idx}: {step.get('description', '')}\n"
 
-        item = MemoryItem(
-            agent_id=procedure_meta.get("agent_id", "agent_default"),
-            task_id=procedure_meta.get("task_id", "procedure_task"),
-            episodic_id=procedure_meta.get("episodic_id"),
-            type="procedure",
-            content=content_text,
-            context=procedure_meta.get("context", "procedure_context"),
-            meta=procedure_meta
-        )
-        logger.debug("[ProceduralMemory] Generated MemoryItem content preview: %s", item.content[:80] + ("..." if len(item.content) > 80 else ""))
-
-        doc = Document(page_content=item.content, metadata=procedure_meta)
+        doc = Document(page_content=content_text, metadata=procedure_meta)
         self.semantic_store.add_documents([doc])
         logger.debug("[ProceduralMemory] Procedure document added to semantic store.")
 
@@ -66,8 +55,8 @@ class ProceduralMemory:
             "version": procedure_meta.get("version", "v1"),
             "conditions": str(procedure_meta.get("conditions", {})),
             "tags": str(procedure_meta.get("tags", [])),
-            "task_id": item.task_id,
-            "context": item.context,
+            "task_id": procedure_meta.get("task_id", "procedure_task"),
+            "context": procedure_meta.get("context", "procedure_context"),
         }
         proc_id = self.graph_store.add_node_with_embedding(proc_node_props)
         logger.debug("[ProceduralMemory] Procedure node created in Neo4j with ID: %s", proc_id)
@@ -81,8 +70,8 @@ class ProceduralMemory:
                 "tool": step.get("tool", ""),
                 "args": str(step.get("args", {})),
                 "conditions": str(step.get("conditions", {})),
-                "context": item.context,
-                "task_id": item.task_id,
+                "context": procedure_meta.get("context", "procedure_context"),
+                "task_id": procedure_meta.get("task_id", "procedure_task"),
             }
             step_id = self.graph_store.add_node_with_embedding(step_props, label="StepNode")
             logger.debug("[ProceduralMemory] Step node created: %s (ID: %s)", step_name, step_id)
@@ -92,7 +81,7 @@ class ProceduralMemory:
                 logger.debug("[ProceduralMemory] Linked procedure node %s -> step node %s.", proc_id, step_id)
 
         logger.info("✅ Procedure '%s' added with %d steps. Neo4j procedure node ID: %s", proc_name, len(steps), proc_id)
-        return item.task_id
+        return procedure_meta.get("task_id", "procedure_task")
 
     def evolve_procedure(
             self,
@@ -116,6 +105,88 @@ class ProceduralMemory:
 
         logger.info("🔄 Linked new procedure '%s' as evolution of '%s'", new_proc_name, base_proc_name)
         return new_task_id
+
+    def store_or_evolve_procedure_from_output(self, output) -> List[str]:
+        """
+        🚩 Given long-term learning output, decide whether to add a new procedure or evolve an existing one.
+        """
+        created_task_ids = []
+
+        procedural_steps = output.procedural_steps or []
+        logger.info(f"[ProceduralMemory] 📦 Processing {len(procedural_steps)} procedural step(s)...")
+
+        for idx, proc in enumerate(procedural_steps):
+            if hasattr(proc, "model_dump"):
+                proc_dict = proc.model_dump()
+            elif isinstance(proc, dict):
+                proc_dict = proc
+            else:
+                logger.warning("[ProceduralMemory] Unsupported step type: %s", type(proc))
+                continue
+
+            meta = proc_dict["procedure_meta"]
+            steps = proc_dict["steps"]
+            goal_text = meta.get("goal", "").strip()
+
+            logger.debug(f"[ProceduralMemory] Step {idx + 1}: goal='{goal_text[:80]}...'")
+
+            base_name = self._find_similar_procedure_name(goal_text)
+
+            if base_name:
+                logger.info(
+                    f"[ProceduralMemory] 🔁 Evolving procedure '{base_name}' based on new steps..."
+                )
+                task_id = self.evolve_procedure(base_name, meta, steps)
+            else:
+                logger.info(
+                    f"[ProceduralMemory] 🆕 Adding new procedure for goal: '{goal_text[:60]}...'"
+                )
+                task_id = self.add_procedure(meta, steps)
+
+            created_task_ids.append(task_id)
+
+        logger.info(f"[ProceduralMemory] ✅ Stored/evolved {len(created_task_ids)} procedure(s).")
+        return created_task_ids
+
+    def _find_similar_procedure_name(self, goal_text: str, threshold: float = 0.82) -> str | None:
+        """
+        🚩 Search semantic memory for the most similar procedure goal.
+        Return the matching procedure name if similarity exceeds threshold.
+        """
+        logger.debug(f"[ProceduralMemory] 🔍 Looking for similar procedure (goal='{goal_text[:80]}...')")
+
+        results = self.query_procedure_semantic(goal_text, top_k=1)
+        if not results:
+            logger.debug("[ProceduralMemory] No procedures found in semantic memory.")
+            return None
+
+        doc = results[0]
+        stored_name = doc["metadata"].get("name", "")
+        stored_goal = doc["metadata"].get("goal", "")
+        score = self._text_similarity(goal_text, stored_goal)
+
+        logger.debug(
+            f"[ProceduralMemory] Comparing with stored goal='{stored_goal[:60]}...' → similarity={score:.2f}"
+        )
+
+        if score >= threshold:
+            logger.info(
+                f"[ProceduralMemory] ✅ Matched existing procedure '{stored_name}' "
+                f"(similarity={score:.2f} ≥ threshold={threshold})"
+            )
+            return stored_name
+
+        logger.info(
+            f"[ProceduralMemory] ❌ No sufficiently similar procedure found (similarity={score:.2f} < threshold={threshold})"
+        )
+        return None
+
+    @staticmethod
+    def _text_similarity(a: str, b: str) -> float:
+        """
+        Compute similarity between two strings using SequenceMatcher.
+        """
+        return SequenceMatcher(None, a, b).ratio()
 
     def query_procedure_semantic(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
         logger.info("[ProceduralMemory] Semantic query: '%s' (top_k=%d)", query, top_k)

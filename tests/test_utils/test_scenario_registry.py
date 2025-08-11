@@ -16,8 +16,8 @@ import os
 import tempfile
 
 # ========== Internal Application Modules ==========
-from utils.scenario_registry import ScenarioRegistry, _generate_scenario_name_via_llm, _llm_is_same
-from utils.deepseek_llm import DeepSeekLLM
+from src.utils import ScenarioRegistry, _generate_scenario_name_via_llm, _llm_is_same
+from src.utils import DeepSeekLLM
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION

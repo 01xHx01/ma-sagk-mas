@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 # ========== Internal Application Modules ==========
 from .adapter import CognitionReflection
-from src.agents_modules.memory.memory_item import MemoryItem
+from src.schemas.memory_item import MemoryItem
 
 # ===================================================================
 #                             ENVIRONMENT & INITIALIZATION
@@ -39,6 +39,7 @@ class CorrectionModel:
             failed_action: str,
             feedback_data: MemoryItem,
             cognition_reflection: dict = None,
+            full_mode=False
     ) -> None:
         logger.info(f"[CorrectionModel.apply_feedback] Applying correction for action '{failed_action}' with feedback.")
 
@@ -66,11 +67,11 @@ class CorrectionModel:
         logger.info(f"[CorrectionModel.apply_feedback] Adjusting transition: type={adjust_type}, value={value}")
 
         if adjust_type == "probability":
-            self.transition_model.update_edge_probability(source_state, target_state, value)
+            self.transition_model.update_edge_probability(source_state, target_state, value,full_mode=full_mode)
         elif adjust_type == "reward":
-            self.transition_model.update_edge_reward(source_state, target_state, value)
+            self.transition_model.update_edge_reward(source_state, target_state, value,full_mode=full_mode)
         elif adjust_type == "disable":
-            self.transition_model.disable_edge(source_state, target_state)
+            self.transition_model.disable_edge(source_state, target_state,full_mode=full_mode)
 
         adjust_item = MemoryItem(
             agent_id=feedback_data.agent_id,

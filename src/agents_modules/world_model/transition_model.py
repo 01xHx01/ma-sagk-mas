@@ -14,22 +14,32 @@
 import time
 import hashlib
 import random
+import uuid
 import matplotlib.pyplot as plt
-from typing import Optional, Callable, List, Tuple
-from datetime import datetime, timezone
-from pathlib import Path
-
+import pandas as pd
+import pathlib
+import time, math
+import numpy as np
+from functools import lru_cache
+from typing import (Any, Dict, List, Tuple, Optional, Iterable, Callable,Union)
+from types import MappingProxyType
+from enum import Enum
+from pydantic import BaseModel, Field
 
 # ========== Third-Party Packages ==========
 import json
 import networkx as nx
-from collections import namedtuple
 from qdrant_client import QdrantClient
 from qdrant_client.http import models as rest
+from neo4j import Session
+from langchain.prompts import PromptTemplate
+from langchain.output_parsers import PydanticOutputParser, OutputFixingParser
 
 # ========== Internal Application Modules ==========
-from .state_model import StateSchema
-from src.agents_modules.memory.memory_item import MemoryItem
+from .state_model import StateSchema, TaskContext
+from .event_bus import  EventBus
+from src.schemas.memory_item import MemoryItem
+from src.prompts.prompt_registry import TRANSITION_EXTRACTION_PROMPT
 from config import WORLD_MODEL_DEFAULT_CFG, ENV
 
 # ===================================================================
@@ -41,15 +51,45 @@ logger = logging.getLogger(__name__)
 # ===================================================================
 #                             UTILS & TYPES
 # ===================================================================
-TransitionRecord = namedtuple(
-    'TransitionRecord',
-    [
-        'source_state_id',
-        'action',
-        'target_state_id',
-        'metadata'
-        ]
+def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
+    a = np.array(vec_a)
+    b = np.array(vec_b)
+    if np.linalg.norm(a) == 0 or np.linalg.norm(b) == 0:
+        return 0.0
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+TransitionRecord = Tuple[str, str, str, Dict[str, Any]]
+
+class TransitionEdge(BaseModel):
+    """Schema representing a single transition extracted from an LLM output."""
+    source_state: StateSchema = Field(
+        ..., description="Partial or full StateSchema describing the origin state"
     )
+    action: str = Field(
+        ..., description="Action name leading from source to target (e.g., 'move_to_Hallway', 'open_door')"
+    )
+    target_state: StateSchema = Field(
+        ..., description="Partial or full StateSchema describing the destination state"
+    )
+    probability: float = Field(
+        1.0, ge=0.0, le=1.0,
+        description="Optional; transition likelihood from 0 to 1, default is 1.0"
+    )
+    reward: float = Field(
+        0.0,
+        description="Optional; numerical reward associated with this transition"
+    )
+
+class TransitionExtractionResult(BaseModel):
+    """Schema for a list of extracted transitions."""
+    edges: List[TransitionEdge] = Field(
+        ..., description="List of state transitions extracted"
+    )
+
+@lru_cache(maxsize=20_000)
+def _hash_state_json(state_json: str) -> str:
+    """SHA-256 hash for state JSON. Cached to avoid recomputation."""
+    return hashlib.sha256(state_json.encode()).hexdigest()
 
 # ===================================================================
 #                      CLASS: TransitionModel
@@ -59,154 +99,250 @@ class TransitionModel:
     #                       Constructor
     # ------------------------------------------------------------------ #
     def __init__(
-            self,
-            environment_layout: Optional[dict] = None,
-            event_bus=None,
+        self,
+        environment_layout: Optional[dict] = None,
+        event_bus: Optional[EventBus] = None,
+        neo4j_session: Optional[Session] = None,
+        qdrant_client: Optional[QdrantClient] = None,
+        *,
+        agent_id: str = "agent",
+        task_id: str = "default",
+        embedder: Optional[Any] = None,
+        namespace: str = ""
     ):
-        self.graph = nx.DiGraph()
-        self.state_id_map = {}  # Map: state_id -> state json (for lookup)
+        """Initialize the TransitionModel with an optional environment, event system, and storage."""
+        self.ns = namespace
+        self.graph: nx.DiGraph = nx.DiGraph()
+        self.state_id_map: Dict[str, str] = {}
+        self.hash_index: Dict[Tuple[str, str], str] = {}
+
         self.env_layout = environment_layout or {}
-        self.event_bus = event_bus
-        self.hash_index = {}
-        self.qdrant_client = QdrantClient(
-            host=ENV["QDRANT_HOST"],
-            port=ENV["QDRANT_PORT"]
-        )
-        self.qdrant_collection = "transition_states"
-        logger.info("[TransitionModel.__init__] Initialized with environment layout and empty graph.")
+        self.event_bus = event_bus or EventBus()
+        self.neo4j_session = neo4j_session
+
+        # Initialize Qdrant client
+        if qdrant_client:
+            self.qdrant_client = qdrant_client
+        elif QdrantClient:
+            self.qdrant_client = QdrantClient(
+                host=ENV["QDRANT_HOST"],
+                port=ENV["QDRANT_PORT"],
+                prefer_grpc=False,
+            )
+        else:
+            self.qdrant_client = None
+        self.qdrant_collection = f"{self.ns}_transition_states"
+
+        if not self.qdrant_client.collection_exists(self.qdrant_collection):
+            self.qdrant_client.create_collection(
+                collection_name=self.qdrant_collection,
+                vectors_config=rest.VectorParams(
+                    size=384,
+                    distance=rest.Distance.COSINE
+                ),
+            )
+        # Initialize sentence embedding model
+        if embedder:
+            self.embedder = embedder
+        else:
+            try:
+                from sentence_transformers import SentenceTransformer
+                self.embedder = SentenceTransformer("all-MiniLM-L6-v2")
+            except Exception:
+                self.embedder = None
+                logger.warning("[TransitionModel] SentenceTransformer not available. Semantic search disabled.")
+
+        self.agent_id = agent_id
+        self.task_id = task_id
+        logger.info("[TransitionModel] Initialized successfully with agent_id=%s, task_id=%s", agent_id, task_id)
+
+    def embed_text(self, text: str) -> list[float]:
+        """
+        Convert arbitrary text into a dense vector using the configured
+        SentenceTransformer.
+        Returns an empty list when semantic search is disabled.
+
+        Parameters
+        ----------
+        text : str
+            Natural-language query or description.
+
+        Returns
+        -------
+        list[float]
+            384-dimensional embedding (MiniLM), or [] if unavailable.
+        """
+        if not self.embedder:
+            logger.warning("[TransitionModel] embed_text() called but embedder is None.")
+            return []
+        return self.embedder.encode(text).tolist()
 
     # ------------------------------------------------------------------ #
-    #                       Static initialization
+    #                       Layout Utilities
     # ------------------------------------------------------------------ #
     def initialize_static_transitions(
             self,
+            layout: Dict[str, Any] | List[Dict[str, Any]],
             base_state_template: StateSchema,
-            default_action: str = "move",
-            default_probability: float = 1.0,
-            default_reward: float = 0.0,
-            max_depth: int = 5
-    ) -> None:
-        logger.info("[TransitionModel.initialize_static_transitions] Initializing static transitions.")
+            *,
+            action_name: str = "move",
+            full_mode: bool = False,
+    ):
+        """
+        Populate the transition graph using a predefined static layout.
 
-        if not self.env_layout:
-            logger.error(
-                "[TransitionModel.initialize_static_transitions] Environment layout is empty, cannot initialize.")
-            raise ValueError("Environment layout not initialized in TransitionModel.")
+        Supports two formats:
+            - List[Dict{source,target}]
+            - Dict{zones: List | Dict}
 
-        zones = self.env_layout.get("zones", [])
-        logger.debug(f"[TransitionModel.initialize_static_transitions] Found {len(zones)} zones.")
+        Parameters
+        ----------
+        layout : dict | list
+            Layout structure representing zones or links.
+        base_state_template : StateSchema
+            Template used to clone and assign source/target locations.
+        action_name : str, default "move"
+            Action name assigned to transitions.
+        full_mode : bool, default False
+            Whether to hash full state or whitelisted subset.
+        """
+        transition_count = 0
 
-        for zone in zones:
-            source_loc = zone["zone_id"]
-            logger.info(f"[TransitionModel.initialize_static_transitions] Processing source zone: {source_loc}")
+        # 🔹 Flat list of direct links
+        if isinstance(layout, list):
+            for link in layout:
+                source = link["source"]
+                target = link["target"]
 
-            queue = [(source_loc, 0)]
-            visited = set()
+                s = base_state_template.model_copy()
+                s.task_context.location = source
 
-            while queue:
-                current_loc, depth = queue.pop(0)
-                if depth >= max_depth:
-                    logger.debug(f"[TransitionModel.initialize_static_transitions] Max depth reached at {current_loc}.")
-                    continue
-                if current_loc in visited:
-                    logger.debug(
-                        f"[TransitionModel.initialize_static_transitions] Already visited {current_loc}, skipping.")
-                    continue
+                t = base_state_template.model_copy()
+                t.task_context.location = target
 
-                current_zone = next((z for z in zones if z["zone_id"] == current_loc), None)
-                if not current_zone:
-                    logger.warning(
-                        f"[TransitionModel.initialize_static_transitions] Zone {current_loc} not found, skipping.")
-                    continue
+                self.record_transition(s, action_name, t, full_mode=full_mode)
+                transition_count += 1
 
-                exit_points = current_zone.get("exit_points", [])
-                logger.debug(
-                    f"[TransitionModel.initialize_static_transitions] Zone {current_loc} has exits: {exit_points}")
+            logger.info("[initialize_static_transitions] ✅ Loaded %d transitions from flat layout.",
+                             transition_count)
+            return
 
-                for target_loc in exit_points:
-                    logger.debug(
-                        f"[TransitionModel.initialize_static_transitions] Creating transition: {current_loc} → {target_loc}")
+        # 🔹 Zone-based structure
+        zones = layout.get("zones", {})
 
-                    source_state = base_state_template.model_copy(deep=True)
-                    source_state.task_context.location = current_loc
+        if isinstance(zones, list):
+            for zone in zones:
+                src = zone["zone_id"]
+                for dst in zone.get("exit_points", []):
+                    s = base_state_template.model_copy()
+                    s.task_context.location = src
 
-                    target_state = base_state_template.model_copy(deep=True)
-                    target_state.task_context.location = target_loc
+                    t = base_state_template.model_copy()
+                    t.task_context.location = dst
 
-                    try:
-                        self.record_transition(
-                            source_state,
-                            default_action,
-                            target_state,
-                            probability=default_probability,
-                            reward=default_reward
-                        )
-                        logger.info(
-                            f"[TransitionModel.initialize_static_transitions] Transition recorded: {current_loc} → {target_loc}")
-                    except ValueError as e:
-                        logger.warning(
-                            f"[TransitionModel.initialize_static_transitions] Transition from {current_loc} to {target_loc} skipped: {e}")
-                        continue
+                    self.record_transition(s, action_name, t, full_mode=full_mode)
+                    transition_count += 1
 
-                    queue.append((target_loc, depth + 1))
-                    logger.debug(
-                        f"[TransitionModel.initialize_static_transitions] Added {target_loc} to queue at depth {depth + 1}")
+        elif isinstance(zones, dict):
+            for src, dsts in zones.items():
+                for dst in dsts:
+                    s = base_state_template.model_copy()
+                    s.task_context.location = src
 
-                visited.add(current_loc)
-                logger.debug(f"[TransitionModel.initialize_static_transitions] Marked {current_loc} as visited.")
+                    t = base_state_template.model_copy()
+                    t.task_context.location = dst
 
-        logger.info("[TransitionModel.initialize_static_transitions] Static transition initialization complete.")
+                    self.record_transition(s, action_name, t, full_mode=full_mode)
+                    transition_count += 1
 
-    def validate_transition_by_location(
+        logger.info("[initialize_static_transitions] ✅ Loaded %d static transitions from layout zones.",
+                         transition_count)
+
+    def initialize_llm_transitions(
             self,
-            source_loc: str,
-            target_loc: str
-    ) -> bool:
-        logger.info(
-            f"[TransitionModel.validate_transition_by_location] Validating transition: {source_loc} → {target_loc}")
+            raw_layout: dict | list | str,
+            llm,
+            *,
+            full_mode: bool = False,
+    ) -> int:
+        """
+        Use an LLM to infer transitions from an environment layout.
+        """
+        logger.info("[initialize_llm_transitions] 🚀 Initializing LLM-based transition extraction...")
 
-        if not source_loc or not target_loc:
-            logger.warning("[TransitionModel.validate_transition_by_location] Source or target location is empty.")
-            return False
+        # Setup parser for structured LLM output
+        base_parser = PydanticOutputParser(pydantic_object=TransitionExtractionResult)
+        parser = OutputFixingParser.from_llm(llm, base_parser)
 
-        if not self.env_layout:
-            logger.error("[TransitionModel.validate_transition_by_location] Environment layout not initialized.")
-            raise ValueError("Environment layout not initialized in TransitionModel.")
+        # Serialize layout into JSON string
+        import json as _json
+        if isinstance(raw_layout, str):
+            layout = raw_layout
+        else:
+            layout = _json.dumps(raw_layout, ensure_ascii=False, indent=2)
 
-        zones = self.env_layout.get("zones", [])
-        logger.debug(f"[TransitionModel.validate_transition_by_location] Loaded {len(zones)} zones from layout.")
+        logger.debug("[initialize_llm_transitions] Serialized layout for prompt (length=%d)", len(raw_layout))
 
-        source_zone = next((z for z in zones if z["zone_id"] == source_loc), None)
+        # Render prompt with layout
+        prompt = PromptTemplate(
+            template=TRANSITION_EXTRACTION_PROMPT,
+            input_variables=["layout"],
+            partial_variables={"format_instructions": parser.get_format_instructions()},
+        )
+        formatted_prompt = prompt.format_prompt(layout=layout).to_string()
 
-        if not source_zone:
-            logger.warning(
-                f"[TransitionModel.validate_transition_by_location] Source zone '{source_loc}' not found in layout.")
-            return False
+        # Call the LLM
+        try:
+            llm_response = llm.invoke(formatted_prompt)
+        except AttributeError:
+            llm_response = llm(formatted_prompt)
 
-        exit_points = source_zone.get("exit_points", [])
-        logger.debug(
-            f"[TransitionModel.validate_transition_by_location] Source zone '{source_loc}' has exit points: {exit_points}")
+        llm_text = getattr(llm_response, "content", llm_response)
+        logger.debug("[initialize_llm_transitions] LLM raw output length: %d", len(llm_text))
+        print("🧠 LLM raw output:\n", llm_text)
+        # Parse LLM output
+        try:
+            extraction_result: TransitionExtractionResult = parser.parse(llm_text)
+            logger.info("[initialize_llm_transitions] ✅ Parsed %d transitions from LLM output.",
+                        len(extraction_result.edges))
+        except Exception as parse_err:
+            logger.error("[initialize_llm_transitions] ❌ Failed to parse LLM output: %s", parse_err)
+            raise
 
-        can_transition = target_loc in exit_points
-        logger.info(f"[TransitionModel.validate_transition_by_location] Transition allowed: {can_transition}")
+        # Write transitions into graph
+        transition_count = 0
 
-        return can_transition
+        for edge in extraction_result.edges:
+            # Clone base template
+            src_dict = edge.source_state.model_dump()
+            minimal_src = StateSchema(
+                meta={"agent_name": src_dict.get("meta", {}).get("agent_name")},
+                task_context=TaskContext(
+                    location=src_dict.get("task_context", {}).get("location")
+                )
+            )
 
-    def find_static_node_id(self, state: StateSchema):
-        logger.info(f"[TransitionModel.find_static_node_id] Finding node ID for location: {state.task_context.location}")
+            tgt_dict = edge.target_state.model_dump()
+            minimal_tgt = StateSchema(
+                meta={"agent_name": tgt_dict.get("meta", {}).get("agent_name")},
+                task_context=TaskContext(
+                    location=tgt_dict.get("task_context", {}).get("location")
+                )
+            )
 
-        for node_id in self.graph.nodes:
-            node_json = self.state_id_map.get(node_id)
-            if not node_json:
-                logger.debug(f"[TransitionModel.find_static_node_id] No state JSON for node: {node_id[:6]}")
-                continue
-            node_state = StateSchema.model_validate_json(node_json)
-            if node_state.task_context.location == state.task_context.location:
-                logger.info(f"[TransitionModel.find_static_node_id] Found matching node: {node_id[:6]}")
-                return node_id
+            # Record into transition graph
+            self.record_transition(
+                minimal_src,
+                edge.action,
+                minimal_tgt,
+                probability=edge.probability,
+                reward=edge.reward,
+                full_mode=full_mode,
+            )
+            transition_count += 1
 
-        logger.warning(f"[TransitionModel.find_static_node_id] No matching node found for location: {state.task_context.location}")
-        return None
+        logger.info("[initialize_llm_transitions] ✅ %d transitions written to graph.", transition_count)
+        return transition_count
 
     # ------------------------------------------------------------------ #
     #                       Transition Recording & Updating
@@ -216,656 +352,1109 @@ class TransitionModel:
             source_state: StateSchema,
             action: str,
             target_state: StateSchema,
-            probability=1.0,
-            reward=0.0,
-            full_mode=False
+            *,
+            probability: float = 1.0,
+            reward: float = 0.0,
+            metadata: Optional[Dict[str, Any]] = None,
+            full_mode: bool = False,
     ):
-        logger.info(f"[TransitionModel.record_transition] Recording transition: {source_state.task_context.location} → {target_state.task_context.location} via action '{action}'")
+        """
+        Record a transition (source_state, action, target_state) in the graph.
 
-        source_loc = source_state.task_context.location
-        target_loc = target_state.task_context.location
+        If edge exists, update cumulative stats (probability, reward, count).
+        Otherwise, add a new edge and register the hash/index mapping.
+        """
+        timestamp = time.time()
 
-        if not self.validate_transition_by_location(source_loc, target_loc):
-            logger.error(f"[TransitionModel.record_transition] Transition not allowed from {source_loc} to {target_loc}")
-            raise ValueError(f"Transition from {source_loc} to {target_loc} is not allowed (based on environment layout).")
+        # 1️⃣ Get or create node hashes
+        src_id = self._get_or_create_node(source_state, full_mode=full_mode)
+        dst_id = self._get_or_create_node(target_state, full_mode=full_mode)
 
-        source_id = self._generate_state_id(source_state, full_mode=full_mode)
-        target_id = self._generate_state_id(target_state, full_mode=full_mode)
+        # 2️⃣ Construct metadata
+        edge_meta = {
+            "probability": probability,
+            "reward": reward,
+            "count": 1,
+            "timestamp": timestamp,
+            "agent_id": self.agent_id,
+            "task_id": self.task_id,
+        }
+        if metadata:
+            edge_meta.update(metadata)
 
-        timestamp = datetime.now(timezone.utc).isoformat()
+        # 3️⃣ Update or insert edge in the transition graph
+        if self.graph.has_edge(src_id, dst_id):
+            data = self.graph[src_id][dst_id].setdefault("metadata", {})
 
-        self.graph.add_edge(
-            source_id,
-            target_id,
-            action=action,
-            metadata={
-                'timestamp': timestamp,
-                'probability': probability,
-                'reward': reward
-            }
-        )
-        logger.debug(f"[TransitionModel.record_transition] Edge added: {source_id[:6]} → {target_id[:6]} with prob={probability}, reward={reward}")
+            old_count = data.get("count", 1)
+            old_prob = data.get("probability", probability)
+            old_rew = data.get("reward", reward)
 
-        self.hash_index[(source_id, action)] = target_id
+            new_count = old_count + 1
+            new_prob = (old_prob * old_count + probability) / new_count
+            new_rew  = (old_rew  * old_count + reward)      / new_count
 
-        transition_item = MemoryItem(
-            agent_id=source_state.meta.get("agent_name", "agent"),
-            task_id=source_state.task_context.task_id or "unknown",
-            type="transition_record",
-            content=f"Transition from {source_id} to {target_id} via {action}",
-            context=f"{source_state.task_context.model_dump()}",
-            source="TransitionModel",
-            status=source_state.task_context.task_status,
-            layer="WM",
-            meta={
-                "source_state": source_state.model_dump(),
-                "target_state": target_state.model_dump(),
-                "action": action,
-                "probability": probability,
-                "reward": reward
-            }
-        )  # type: ignore
+            data.update({
+                "count": new_count,
+                "probability": new_prob,
+                "reward": new_rew,
+                "timestamp": timestamp,
+            })
 
+            logger.debug(
+                "[TransitionModel] 🔁 Updated edge %s → %s | count=%d | prob=%.3f | reward=%.3f",
+                src_id[:6], dst_id[:6], new_count, new_prob, new_rew
+            )
+        else:
+            self.graph.add_edge(
+                src_id,
+                dst_id,
+                action=action,
+                metadata=edge_meta,
+            )
+            logger.info(
+                "[TransitionModel] ➕ New transition recorded: %s → %s (%s)",
+                src_id[:6], dst_id[:6], action
+            )
+
+        # 4️⃣ Update hash index for a quick lookup
+        self.hash_index[(src_id, action)] = dst_id
+
+        # 5️⃣ Register semantic representation (if any)
+        self._add_semantic_point(src_id, action, dst_id)
+
+        # 6️⃣ Emit event for external observers
         if self.event_bus:
-            logger.debug("[TransitionModel.record_transition] Firing transition_record event.")
-            self.event_bus.fire("transition_record", transition_item)
-
-        logger.info(f"[TransitionModel.record_transition] Transition successfully recorded: {source_id[:6]} → {target_id[:6]}")
+            self.event_bus.fire(
+                "transition_record",
+                MemoryItem(
+                    agent_id=self.agent_id,
+                    task_id=self.task_id,
+                    type="transition_record",
+                    content=f"{src_id}->{dst_id}:{action}",
+                    context=None,
+                    source="TransitionModel",
+                    status="recorded",
+                    layer="WM",
+                    meta={
+                        "src": src_id,
+                        "dst": dst_id,
+                        "action": action,
+                        "probability": probability,
+                        "reward": reward,
+                    },
+                ),  # type: ignore
+            )
 
     def record_transitions(
-            self,
-            transitions: List[Tuple[StateSchema, str, StateSchema, float, float]],
-            full_mode=False
+        self,
+        transitions: List[Tuple[StateSchema, str, StateSchema, float, float]],
+        *,
+        full_mode: bool = False,
     ):
-        """Batch Recording"""
-        logger.info(f"[TransitionModel.record_transitions] Starting batch recording of {len(transitions)} transitions.")
-
-        for idx, (source_state, action, target_state, prob, rew) in enumerate(transitions):
-            logger.debug(f"[TransitionModel.record_transitions] Recording transition {idx + 1}/{len(transitions)}: {source_state.task_context.location} → {target_state.task_context.location} via '{action}'")
+        """Batch record transitions."""
+        for s, a, t, p, r in transitions:
             try:
-                self.record_transition(
-                    source_state,
-                    action,
-                    target_state,
-                    probability=prob,
-                    reward=rew,
-                    full_mode=full_mode
+                self.record_transition(s, a, t, probability=p, reward=r, full_mode=full_mode)
+            except Exception as e:
+                logger.warning("[TransitionModel] Skipping transition due to error: %s", e)
+
+    def add_semantic_transition(self, state: StateSchema, embedding: List[float], *, full_mode=False):
+        """Insert a semantic embedding for a given state node."""
+        node_id = self._get_or_create_node(state, full_mode=full_mode)
+        if self.qdrant_client:
+            try:
+                self.qdrant_client.upsert(
+                    self.qdrant_collection,
+                    [rest.PointStruct(id=node_id, vector=embedding, payload=dict(node_id=node_id))],
                 )
-            except ValueError as e:
-                logger.warning(f"[TransitionModel.record_transitions] Skipping invalid transition {idx + 1}: {e}")
+                logger.debug("[TransitionModel] Semantic embedding added to node: %s", node_id[:6])
+            except Exception as e:
+                logger.warning("[TransitionModel] Failed to add semantic embedding: %s", e)
 
-        logger.info("[TransitionModel.record_transitions] Batch recording complete.")
+    def _add_semantic_point(self, src_id: str, action: str, dst_id: str):
+        """Add a semantic representation of a transition into Qdrant."""
+        if not (self.qdrant_client and self.embedder):
+            logger.debug("[TransitionModel] Skipping semantic point: embedder or Qdrant client not available.")
+            return
 
-    def add_semantic_transition(
-            self,
-            state: StateSchema,
-            embedding: List[float],
-            full_mode=False,
-    ):
-        logger.info(f"[TransitionModel.add_semantic_transition] Adding semantic transition for state at location: {state.task_context.location}")
-
-        node_id = self._generate_state_id(state, full_mode=full_mode)
-        payload = {
-            "node_id": node_id,
-            "agent_name": state.meta.get("agent_name", "unknown"),
-            "location": state.task_context.location,
-            "task_status": state.task_context.task_status,
-            "current_action": state.task_context.current_action
-        }
+        src_json = self.graph.nodes[src_id]["state_json"]
+        dst_json = self.graph.nodes[dst_id]["state_json"]
+        vec = self.embedder.encode(f"SRC:{src_json}|ACT:{action}|DST:{dst_json}").tolist()
 
         try:
             self.qdrant_client.upsert(
                 collection_name=self.qdrant_collection,
                 points=[
                     rest.PointStruct(
-                        id=node_id,
-                        vector=embedding,
-                        payload=payload
+                        id=uuid.uuid4().int >> 64,
+                        vector=vec,
+                        payload=dict(node_id=dst_id, src=src_id, action=action),
                     )
-                ]
+                ],
             )
-            logger.info(f"[TransitionModel.add_semantic_transition] Node {node_id[:6]} successfully added to Qdrant.")
+            logger.debug("[TransitionModel] Semantic point inserted for transition %s → %s", src_id[:6], dst_id[:6])
         except Exception as e:
-            logger.error(f"[TransitionModel.add_semantic_transition] Failed to add node to Qdrant: {e}")
-
-    def update_node_embedding(
-            self,
-            state: StateSchema,
-            embedding: List[float],
-            full_mode=False,
-    ):
-        logger.info(f"[TransitionModel.update_node_embedding] Updating embedding for state at location: {state.task_context.location}")
-
-        node_id = self._generate_state_id(state, full_mode=full_mode)
-        if self.graph.has_node(node_id):
-            self.graph.nodes[node_id]['embedding'] = embedding
-            logger.info(f"[TransitionModel.update_node_embedding] Embedding updated for node {node_id[:6]}.")
-        else:
-            logger.warning(f"[TransitionModel.update_node_embedding] Node {node_id[:6]} not found in graph. Cannot update embedding.")
-
-    def update_edge_probability(self, source_state: StateSchema, target_state: StateSchema, new_probability: float, full_mode=False):
-        """Online update probability"""
-        logger.info(f"[TransitionModel.update_edge_probability] Updating probability from {source_state.task_context.location} to {target_state.task_context.location} to {new_probability}")
-
-        source_id = self._generate_state_id(source_state, full_mode=full_mode)
-        target_id = self._generate_state_id(target_state, full_mode=full_mode)
-
-        if self.graph.has_edge(source_id, target_id):
-            self.graph.edges[source_id, target_id]['metadata']['probability'] = new_probability
-            logger.debug(f"[TransitionModel.update_edge_probability] Probability updated on edge {source_id[:6]} → {target_id[:6]}.")
-        else:
-            logger.warning(f"[TransitionModel.update_edge_probability] Edge {source_id[:6]} → {target_id[:6]} not found.")
-
-        if self.event_bus:
-            probability_item = MemoryItem(
-                agent_id=source_state.meta.get("agent_name", "agent"),
-                task_id=source_state.task_context.task_id or "unknown",
-                type="transition_probability_updated",
-                content="Probability updated",
-                context=source_state.task_context.event,
-                source="TransitionModel",
-                status=source_state.task_context.task_status,
-                layer="WM",
-                meta={
-                    "source": source_state.model_dump(),
-                    "target": target_state.model_dump(),
-                    "new_probability": new_probability,
-                    "timestamp": time.time(),
-                }
-            )  # type: ignore
-            logger.debug("[TransitionModel.update_edge_probability] Firing transition_probability_updated event.")
-            self.event_bus.fire("transition_probability_updated", probability_item)
-
-    def update_edge_reward(
-            self,
-            source_state: StateSchema,
-            target_state: StateSchema,
-            new_reward: float,
-            full_mode=False
-    ):
-        logger.info(f"[TransitionModel.update_edge_reward] Updating reward from {source_state.task_context.location} to {target_state.task_context.location} to {new_reward}")
-
-        source_id = self._generate_state_id(source_state, full_mode=full_mode)
-        target_id = self._generate_state_id(target_state, full_mode=full_mode)
-
-        if self.graph.has_edge(source_id, target_id):
-            self.graph.edges[source_id, target_id]['metadata']['reward'] = new_reward
-            logger.debug(f"[TransitionModel.update_edge_reward] Reward updated on edge {source_id[:6]} → {target_id[:6]}.")
-        else:
-            logger.warning(f"[TransitionModel.update_edge_reward] Edge {source_id[:6]} → {target_id[:6]} not found.")
-
-        if self.event_bus:
-            reward_item = MemoryItem(
-                agent_id=source_state.meta.get("agent_name", "agent"),
-                task_id=source_state.task_context.task_id or "unknown",
-                type="transition_reward_updated",
-                content="Reward updated",
-                context=source_state.task_context.event,
-                source="TransitionModel",
-                status=source_state.task_context.task_status,
-                layer="WM",
-                meta={
-                    "source": source_state.model_dump(),
-                    "target": target_state.model_dump(),
-                    "new_reward": new_reward,
-                    "timestamp": time.time(),
-                }
-            )  # type: ignore
-            logger.debug("[TransitionModel.update_edge_reward] Firing transition_reward_updated event.")
-            self.event_bus.fire("transition_reward_updated", reward_item)
-
-    def disable_edge(
-            self,
-            source_state: StateSchema,
-            target_state: StateSchema,
-            full_mode=False
-    ):
-        logger.info(f"[TransitionModel.disable_edge] Disabling edge from {source_state.task_context.location} to {target_state.task_context.location}")
-
-        source_id = self._generate_state_id(source_state, full_mode=full_mode)
-        target_id = self._generate_state_id(target_state, full_mode=full_mode)
-
-        if self.graph.has_edge(source_id, target_id):
-            self.graph.remove_edge(source_id, target_id)
-            logger.info(f"[TransitionModel.disable_edge] Edge {source_id[:6]} → {target_id[:6]} disabled.")
-        else:
-            logger.warning(f"[TransitionModel.disable_edge] Edge {source_id[:6]} → {target_id[:6]} not found.")
-
-        if self.event_bus:
-            disable_item = MemoryItem(
-                agent_id=source_state.meta.get("agent_name", "agent"),
-                task_id=source_state.task_context.task_id or "unknown",
-                type="transition_disabled",
-                content="Edge disabled",
-                context=source_state.task_context.event,
-                source="TransitionModel",
-                status=source_state.task_context.task_status,
-                layer="WM",
-                meta={
-                    "source": source_state.model_dump(),
-                    "target": target_state.model_dump(),
-                    "timestamp": time.time(),
-                }
-            )  # type: ignore
-            logger.debug("[TransitionModel.disable_edge] Firing transition_disabled event.")
-            self.event_bus.fire("transition_disabled", disable_item)
+            logger.warning("[TransitionModel] Failed to insert semantic point: %s", e)
 
     # ------------------------------------------------------------------ #
     #                       Query & Prediction
     # ------------------------------------------------------------------ #
-    def query_paths_bfs(self,
-                        source_state_filter: Optional[Callable[[StateSchema], bool]] = None,
-                        action_filter: Optional[str] = None,
-                        max_depth: Optional[int] = None,
-                        mode: str = 'default',  # 'default', 'topk', 'sampling'
-                        top_k: int = 5,
-                        ) -> List[List[TransitionRecord]]:
-        logger.info(f"[TransitionModel.query_paths_bfs] Querying paths (mode={mode}, max_depth={max_depth}, top_k={top_k})")
-        result = []
-
-        for source_node in self.graph.nodes:
-            source_json = self.state_id_map.get(source_node)
-            if not source_json:
-                logger.warning(f"[TransitionModel.query_paths_bfs] Missing state_json for node: {source_node[:6]}")
-                continue
-            source_state = StateSchema.model_validate_json(source_json)
-            if source_state_filter and not source_state_filter(source_state):
-                continue
-
-            queue = [(source_node, [])]
-
-            while queue:
-                current_node, path_so_far = queue.pop(0)
-
-                if max_depth is not None and len(path_so_far) >= max_depth:
-                    continue
-
-                for neighbor in self.graph.successors(current_node):
-                    edge_data = self.graph.get_edge_data(current_node, neighbor)
-
-                    if action_filter and edge_data['action'] != action_filter:
-                        continue
-
-                    new_record = TransitionRecord(
-                        source_state_id=current_node,
-                        action=edge_data['action'],
-                        target_state_id=neighbor,
-                        metadata=edge_data['metadata']
-                    )
-                    new_path = path_so_far + [new_record]
-
-                    result.append(new_path)
-                    queue.append((neighbor, new_path))
-
-        logger.debug(f"[TransitionModel.query_paths_bfs] Total paths found: {len(result)}")
-
-        if mode == 'default':
-            return result
-        elif mode == 'topk':
-            def path_prob(path):
-                p = 1.0
-                for record in path:
-                    p *= record.metadata.get('probability', 1.0)
-                return p
-
-            result.sort(key=path_prob, reverse=True)
-            logger.info(f"[TransitionModel.query_paths_bfs] Returning top {top_k} paths.")
-            return result[:top_k]
-        elif mode == 'sampling':
-            if not result:
-                logger.warning("[TransitionModel.query_paths_bfs] No paths to sample.")
-                return []
-            weights = []
-            for path in result:
-                p = 1.0
-                for record in path:
-                    p *= record.metadata.get('probability', 1.0)
-                weights.append(p)
-            total = sum(weights)
-            if total == 0:
-                logger.warning("[TransitionModel.query_paths_bfs] Total probability is zero, cannot sample.")
-                return []
-            probs = [w / total for w in weights]
-            sampled_path = random.choices(result, weights=probs, k=1)[0]
-            logger.info("[TransitionModel.query_paths_bfs] Sampled one path.")
-            return [sampled_path]
-        else:
-            logger.error(f"[TransitionModel.query_paths_bfs] Unknown mode: {mode}")
-            raise ValueError(f"Unknown mode: {mode}")
+    def query_by_semantics(
+            self,
+            query: str,
+            *,
+            top_k: int = 5
+    ) -> List[Dict[str, Any]]:
+        """Query most relevant state transitions by semantic similarity."""
+        if not (self.qdrant_client and self.embedder):
+            logger.warning("[TransitionModel] Semantic search is unavailable.")
+            return []
+        vec = self.embed_text(query)
+        hits = self.qdrant_client.search(self.qdrant_collection, query_vector=vec, limit=top_k)
+        logger.info("[TransitionModel] Semantic query completed: %s", query)
+        return [{"score": h.score, **h.payload} for h in hits]
 
     def predict(
             self,
             current_state: StateSchema,
             action: str,
+            *,
             mode: str = "greedy",
-            full_mode=False
+            full_mode: bool = False
     ) -> Optional[StateSchema]:
-        logger.info(f"[TransitionModel.predict] Predicting next state from location: {current_state.task_context.location} with action '{action}' and mode '{mode}'")
+        """
+        Predict the next state given a source state and an action.
 
-        source_id = self._generate_state_id(current_state, full_mode=full_mode)
+        Parameters
+        ----------
+        current_state : StateSchema
+            The current agent state.
+        action : str
+            Action to simulate.
+        mode : str, default "greedy"
+            Prediction strategy: "greedy" or "sampling".
+        full_mode : bool
+            Whether to use full hash of state for ID generation.
 
-        if source_id not in self.graph:
-            logger.warning(f"[TransitionModel.predict] Node {source_id[:6]} not found in graph, returning None.")
+        Returns
+        -------
+        StateSchema | None
+            Predicted next state or None if unavailable.
+        """
+        src_id = self._generate_state_id(current_state, full_mode=full_mode)
+        if src_id not in self.graph:
+            logger.warning("[predict] ❌ No prediction: source state not in graph (%s)", src_id[:6])
             return None
 
+        # 🔍 Collect candidate transitions
         candidates = []
-        for neighbor in self.graph.successors(source_id):
-            edge_data = self.graph.get_edge_data(source_id, neighbor)
-            if edge_data['action'] == action:
-                prob = edge_data['metadata'].get('probability', 1.0)
-                candidates.append((neighbor, prob))
+        for neigh in self.graph.successors(src_id):
+            edge_data = self.graph[src_id][neigh]
+            if edge_data.get("action") == action:
+                prob = edge_data.get("metadata", {}).get("probability", 1.0)
+                candidates.append((neigh, prob))
 
         if not candidates:
-            logger.warning(f"[TransitionModel.predict] No candidate transitions found for action '{action}'.")
+            logger.debug("[predict] ⚠️ No candidates found for action '%s' from node %s", action, src_id[:6])
             return None
 
+        # 🎯 Choose destination node
         if mode == "greedy":
-            target_id, _ = max(candidates, key=lambda x: x[1])
-            logger.debug(f"[TransitionModel.predict] Greedy mode selected target node {target_id[:6]}.")
+            dst_id = max(candidates, key=lambda x: x[1])[0]
         elif mode == "sampling":
-            neighbors, probs = zip(*candidates)
+            nodes, probs = zip(*candidates)
             total = sum(probs)
             if total == 0:
-                logger.warning("[TransitionModel.predict] Total probability is zero, cannot sample.")
+                logger.debug("[predict] ⚠️ Sampling failed: total probability is zero.")
                 return None
-            probs_norm = [p / total for p in probs]
-            target_id = random.choices(neighbors, weights=probs_norm, k=1)[0]
-            logger.debug(f"[TransitionModel.predict] Sampling mode selected target node {target_id[:6]}.")
+            dst_id = random.choices(nodes, weights=[p / total for p in probs])[0]
         else:
-            logger.error(f"[TransitionModel.predict] Unknown mode: {mode}")
-            raise ValueError(f"Unknown mode: {mode}")
+            logger.error("[predict] ❌ Unknown prediction mode: '%s'", mode)
+            raise ValueError(f"Unknown prediction mode: {mode}")
 
-        target_json = self.state_id_map.get(target_id)
-        if not target_json:
-            logger.error(f"[TransitionModel.predict] Target state JSON not found for node {target_id[:6]}.")
+        logger.info("[predict] ✅ Predicted transition: %s --[%s]→ %s (mode=%s)",
+                    src_id[:6], action, dst_id[:6], mode)
+
+        state_json = self.state_id_map.get(dst_id)
+        if not state_json:
+            logger.error("[predict] ❌ Missing state JSON for dst_id: %s", dst_id)
             return None
 
-        logger.info(f"[TransitionModel.predict] Prediction successful to node {target_id[:6]}.")
-        return StateSchema.model_validate_json(target_json)
+        return StateSchema.model_validate_json(state_json)
 
-    def _filter_candidate_nodes(
-        self,
-        source_state: StateSchema,
-        max_depth: int = 2,
-        min_reward: Optional[float] = None,
-        min_probability: Optional[float] = None,
-        full_mode=False,
-    ) -> List[str]:
-        logger.info(f"[TransitionModel.filter_candidate_nodes] Filtering candidates from location: {source_state.task_context.location}, max_depth={max_depth}, min_reward={min_reward}, min_probability={min_probability}")
+    def _find_similar_node(
+            self,
+            query_state: StateSchema,
+            *,
+            top_k: int = 5,
+            threshold: float = 0.85
+    ) -> Optional[str]:
+        """
+        Retrieve the most semantically similar node ID for the given state,
+        using embedding-based search in Qdrant.
 
-        source_id = self._generate_state_id(source_state, full_mode=full_mode)
-        if source_id not in self.graph:
-            logger.warning(f"[TransitionModel.filter_candidate_nodes] Source node {source_id[:6]} not found in graph.")
-            return []
+        Parameters
+        ----------
+        query_state : StateSchema
+            The query state to match against the graph.
+        top_k : int
+            Number of top similar candidates to consider.
+        threshold : float
+            Similarity threshold to consider a valid match.
 
-        visited = set()
-        queue = [(source_id, 0)]
-        candidates = []
+        Returns
+        -------
+        str | None
+            Closest node_id from the graph, or fallback ID if unavailable.
+        """
+        # 🔍 Check if Qdrant and embedder are configured
+        if not self.qdrant_client or not self.embedder:
+            logger.warning("[_find_similar_node] ⚠️ Semantic search unavailable. Falling back to hash ID.")
+            return self._generate_state_id(query_state)
 
-        while queue:
-            current_node, depth = queue.pop(0)
-            if depth >= max_depth:
+        # 🧠 Encode state as prompt-like text for embedding
+        query_text = f"SRC:{query_state.model_dump_json()}|ACT:__semantic_match__|DST:unknown"
+        try:
+            query_vector = self.embed_text(query_text)
+        except Exception as e:
+            logger.error("[_find_similar_node] ❌ Embedding failed: %s", str(e))
+            return self._generate_state_id(query_state)
+
+        # 🔎 Perform vector search in Qdrant
+        try:
+            hits = self.qdrant_client.search(
+                self.qdrant_collection,
+                query_vector=query_vector,
+                limit=top_k,
+            )
+        except Exception as e:
+            logger.error("[_find_similar_node] ❌ Qdrant search failed: %s", str(e))
+            return self._generate_state_id(query_state)
+
+        if not hits:
+            logger.info("[_find_similar_node] No semantic matches found. Using fallback ID.")
+            return self._generate_state_id(query_state)
+
+        # ✅ Return best match if available
+        best = hits[0]
+        best_score = getattr(best, "score", None)
+        best_src_id = best.payload.get("src")
+
+        if best_score is not None and best_score < threshold:
+            logger.info("[_find_similar_node] Best match score %.3f below threshold %.2f. Using fallback.",
+                        best_score, threshold)
+            return self._generate_state_id(query_state)
+
+        if best_src_id:
+            logger.debug("[_find_similar_node] ✅ Best match: %s (score=%.4f)", best_src_id[:6], best_score)
+            return best_src_id
+
+        logger.warning("[_find_similar_node] Match found but missing 'src' in payload. Using fallback.")
+        return self._generate_state_id(query_state)
+
+    def _get_state_by_id(self, node_id: str) -> Optional[StateSchema]:
+        """
+        Retrieve and parse a StateSchema from a graph node ID.
+
+        Parameters
+        ----------
+        node_id : str
+            The unique identifier of the node in the transition graph.
+
+        Returns
+        -------
+        StateSchema | None
+            Parsed state object, or None if not found or invalid.
+        """
+        raw = self.graph.nodes[node_id].get("state_json")
+
+        if not raw:
+            logger.warning("[_get_state_by_id] No state_json found for node: %s", node_id)
+            return None
+
+        try:
+            state = StateSchema.model_validate_json(raw)
+            logger.debug("[_get_state_by_id] ✅ Successfully parsed state from node: %s", node_id[:6])
+            return state
+        except Exception as e:
+            logger.warning("[_get_state_by_id] ❌ Failed to parse state_json for node %s: %s", node_id, e)
+            return None
+
+    def _is_state_semantically_similar(
+            self,
+            a: StateSchema,
+            b: StateSchema,
+            threshold: float = 0.75
+    ) -> bool:
+        """
+        Compare two states semantically using embedding similarity.
+
+        Parameters
+        ----------
+        a : StateSchema
+            First state to compare.
+        b : StateSchema
+            Second state to compare.
+        threshold : float, default 0.85
+            Similarity threshold above which states are considered similar.
+
+        Returns
+        -------
+        bool
+            True if similarity >= threshold, else False.
+        """
+        try:
+            vec_a = self.embed_text(a.model_dump_json())
+            vec_b = self.embed_text(b.model_dump_json())
+            similarity = cosine_similarity(vec_a, vec_b)
+
+            logger.debug("[_is_state_semantically_similar] Similarity = %.4f (threshold = %.2f)", similarity, threshold)
+            return similarity >= threshold
+
+        except Exception as e:
+            logger.warning("[_is_state_semantically_similar] ❌ Semantic comparison failed: %s", str(e))
+            return False
+
+    def predict_fuzzy(
+            self,
+            current_state: StateSchema,
+            action_query: str,
+            *,
+            top_k: int = 5
+    ) -> Optional[StateSchema]:
+        """
+        Predict the next state using semantic similarity for both state and action.
+
+        Parameters
+        ----------
+        current_state : StateSchema
+            The approximate current state (used to find the closest known state).
+        action_query : str
+            Natural language query describing intended action.
+        top_k : int
+            Number of top semantic matches to consider.
+
+        Returns
+        -------
+        StateSchema | None
+            Predicted next state, or None if no match is found.
+        """
+        # 1️⃣ Find similar node ID to current state
+        src_id = self._find_similar_node(current_state)
+        if not src_id:
+            logger.warning("[predict_fuzzy] ❌ No similar source state found.")
+            return None
+
+        logger.debug("[predict_fuzzy] 🔍 Found similar source node: %s", src_id[:6])
+
+        # 2️⃣ Run semantic search for matching transitions
+        results = self.query_by_semantics(action_query, top_k=top_k)
+        if not results:
+            logger.info("[predict_fuzzy] ⚠️ No semantic results for action query: '%s'", action_query)
+            return None
+
+        logger.debug("[predict_fuzzy] 🎯 Retrieved %d semantic candidates for query: '%s'", len(results), action_query)
+
+        # 3️⃣ Return the first result that matches a source
+        for r in results:
+            src_id = r.get("src")
+            dst_id = r.get("node_id")
+            if src_id not in self.graph.nodes or dst_id not in self.graph.nodes:
+                logger.warning(f"[predict_fuzzy] ⚠️ Semantic point {dst_id} or its source {src_id} is not in current graph, skipping.")
                 continue
 
-            for neighbor in self.graph.successors(current_node):
-                edge_data = self.graph.get_edge_data(current_node, neighbor)
-                reward = edge_data['metadata'].get('reward', 0.0)
-                probability = edge_data['metadata'].get('probability', 1.0)
+            src_state = self._get_state_by_id(r["src"])
+            if not src_state:
+                continue
+            if self._is_state_semantically_similar(src_state, current_state):
+                return self._get_state_by_id(r["node_id"])
 
-                if min_reward is not None and reward < min_reward:
-                    continue
-
-                if min_probability is not None and probability < min_probability:
-                    continue
-
-                if neighbor not in visited:
-                    visited.add(neighbor)
-                    queue.append((neighbor, depth + 1))
-                    candidates.append(neighbor)
-
-        logger.info(f"[TransitionModel.filter_candidate_nodes] Filtered candidates: {len(candidates)}")
-        return candidates
+        logger.info("[predict_fuzzy] ❌ No matching transitions from source %s found.", src_id[:6])
+        return None
 
     def predict_with_structured_prompt(
-        self,
-        current_state: StateSchema,
-        prompt_embedding: List[float],
-        max_depth: int = 2,
-        min_reward: Optional[float] = None,
-        top_k: int = 5,
-        full_mode=False,
+            self,
+            current_state: StateSchema,
+            prompt_embedding: List[float],
+            *,
+            max_depth: int = 2,
+            min_reward: Optional[float] = None,
+            top_k: int = 5,
+            full_mode: bool = False,
     ) -> Optional[StateSchema]:
-        logger.info(f"[TransitionModel.predict_with_structured_prompt] Starting prediction with structured prompt, max_depth={max_depth}, min_reward={min_reward}, top_k={top_k}")
+        """
+        Predict next state using a semantic vector (e.g., goal embedding) and a filtered candidate set.
 
-        candidates = self._filter_candidate_nodes(
+        Parameters
+        ----------
+        current_state : StateSchema
+            The current agent state used for candidate filtering.
+        prompt_embedding : List[float]
+            Embedding vector representing the semantic goal.
+        max_depth : int
+            Max search depth for graph traversal.
+        min_reward : float | None
+            Minimum reward to include a node in the candidate set.
+        top_k : int
+            Number of top similar vectors to consider in semantic space.
+        full_mode : bool
+            Whether to use full hash for node ID filtering.
+
+        Returns
+        -------
+        StateSchema | None
+            The most semantically relevant future state, or None if no match found.
+        """
+        if not self.qdrant_client:
+            logger.warning("[TransitionModel] ❌ Semantic prediction aborted: Qdrant client not configured.")
+            return None
+
+        # 1️⃣ a Filter candidate reachable nodes from the current state
+        candidate_ids = self._filter_candidate_nodes(
             current_state,
             max_depth=max_depth,
             min_reward=min_reward,
             full_mode=full_mode
         )
 
-        if not candidates:
-            logger.warning("[TransitionModel.predict_with_structured_prompt] No candidates after structural filtering.")
+        if not candidate_ids:
+            logger.info("[TransitionModel] ⚠️ No candidate nodes found for semantic prediction.")
             return None
 
+        logger.debug("[TransitionModel] 🎯 Filtering %d candidate nodes for semantic query...", len(candidate_ids))
+
+        # 2️⃣ Construct Qdrant filter & run vector query
         q_filter = rest.Filter(
-            must=[
-                rest.FieldCondition(
-                    key="node_id",
-                    match=rest.MatchAny(any=candidates)
-                )
-            ]
+            must=[rest.FieldCondition(
+                key="node_id",
+                match=rest.MatchAny(any=candidate_ids)
+            )]
         )
 
-        try:
-            search_result = self.qdrant_client.query_points(
-                collection_name=self.qdrant_collection,
-                query_vector=prompt_embedding,
-                query_filter=q_filter,
-                limit=top_k
+        hits = self.qdrant_client.query_points(
+            collection_name=self.qdrant_collection,
+            query_vector=prompt_embedding,
+            query_filter=q_filter,
+            limit=top_k,
+        )
+
+        if not hits:
+            logger.info("[TransitionModel] 🤷 No semantic match found in Qdrant.")
+            return None
+
+        # 3️⃣ Parse best match and return reconstructed state
+        best_hit = hits[0]
+        best_id = best_hit.payload["node_id"]
+        score = getattr(best_hit, "score", None)
+        logger.info(
+            "[TransitionModel] ✅ Semantic match: node_id=%s (score=%s)",
+            best_id,
+            f"{score:.4f}" if isinstance(score, (int, float)) else "N/A"
+        )
+
+        state_json = self.state_id_map.get(best_id)
+        if not state_json:
+            logger.error("[TransitionModel] ❌ State JSON not found for node_id: %s", best_id)
+            return None
+
+        return StateSchema.model_validate_json(state_json)
+
+    def query_paths_bfs(
+            self,
+            source_state_filter: Optional[Callable[[StateSchema], bool]] = None,
+            action_filter: Optional[str | Callable[[str], bool]] = None,
+            max_depth: Optional[int] = None,
+            mode: str = "default",
+            top_k: int = 5,
+            full_mode: bool = False,
+    ) -> list[list[TransitionRecord]]:
+        """
+        Breadth-first search all paths from filtered source nodes.
+
+        Parameters
+        ----------
+        source_state_filter : Callable | StateSchema | dict | str | None
+            Function or ID for filtering starting nodes.
+        action_filter : str | Callable | None
+            Filter on transition actions.
+        max_depth : int | None
+            Maximum depth for path expansion.
+        mode : str
+            Ranking mode: "default" (shortest) or "probability" (path likelihood).
+        top_k : int
+            Number of top paths to return.
+        full_mode : bool
+            Whether to include full metadata in transition records.
+
+        Returns
+        -------
+        list of TransitionRecord:
+            Each path is a list of transitions (src_id, dst_id, action, metadata).
+        """
+        logger.info("[query_paths_bfs] 🚀 Starting BFS path search | mode=%s | top_k=%d | max_depth=%s",
+                    mode, top_k, max_depth)
+
+        # ---------- Helper filters ----------
+        def _action_ok(act: str) -> bool:
+            return True if action_filter is None else (
+                action_filter(act) if callable(action_filter) else act == action_filter
             )
-        except Exception as e:
-            logger.error(f"[TransitionModel.predict_with_structured_prompt] Qdrant query failed: {e}")
-            return None
 
-        if not search_result:
-            logger.warning("[TransitionModel.predict_with_structured_prompt] No result from semantic search.")
-            return None
+        def _state_ok(node_id: str) -> bool:
+            if source_state_filter is None:
+                return True
 
-        best_node_id = search_result[0].payload["node_id"]
-        target_json = self.state_id_map.get(best_node_id)
+            if callable(source_state_filter):
+                raw = self.graph.nodes[node_id].get("state_json")
+                if raw is None:
+                    return False
+                try:
+                    state_obj = StateSchema.model_validate_json(raw)
+                    return source_state_filter(state_obj)
+                except Exception as e:
+                    logger.warning("[query_paths_bfs] Failed to parse state from node %s: %s", node_id, str(e))
+                    return False
 
-        if not target_json:
-            logger.error(f"[TransitionModel.predict_with_structured_prompt] Node {best_node_id[:6]} not found in state_id_map.")
-            return None
+            # StateSchema / dict / str
+            try:
+                if isinstance(source_state_filter, StateSchema):
+                    wanted_id = self._generate_state_id(source_state_filter,full_mode=full_mode,)
+                elif isinstance(source_state_filter, dict):
+                    wanted_id = self._generate_state_id(StateSchema.model_validate(source_state_filter),full_mode=full_mode,)
+                else:
+                    wanted_id = str(source_state_filter)
+                return node_id == wanted_id
+            except Exception as e:
+                logger.error("[query_paths_bfs] Invalid source_state_filter: %s", str(e))
+                return False
 
-        logger.info(f"[TransitionModel.predict_with_structured_prompt] Prediction successful, selected node {best_node_id[:6]}.")
-        return StateSchema.model_validate_json(target_json)
+        # ---------- Find start nodes ----------
+        start_nodes = [n for n in self.graph.nodes if _state_ok(n)]
+        if not start_nodes:
+            logger.warning("[query_paths_bfs] ❌ No valid start nodes found.")
+            return []
 
-    def batch_predict(
+        logger.debug("[query_paths_bfs] Found %d start nodes.", len(start_nodes))
+
+        # ---------- BFS traversal ----------
+        paths: list[list[TransitionRecord]] = []
+
+        for src in start_nodes:
+            queue = [(src, [])]  # Each item: (current_node, path_so_far)
+            while queue:
+                node, path = queue.pop(0)
+
+                if max_depth is not None and len(path) >= max_depth:
+                    continue
+
+                for _, dst, data in self.graph.out_edges(node, data=True):
+                    action = data.get("action")
+                    if not _action_ok(action):
+                        continue
+
+                    rec: TransitionRecord = (node, dst, action, data if full_mode else {})
+                    new_path = path + [rec]
+                    paths.append(new_path)
+                    queue.append((dst, new_path))
+
+        logger.info("[query_paths_bfs] ✅ %d total paths collected before ranking.", len(paths))
+
+        # ---------- Ranking ----------
+        if mode == "probability":
+            from math import prod
+            paths.sort(key=lambda p: -prod(step[3].get("probability", 1.0) for step in p))
+            logger.debug("[query_paths_bfs] Sorted paths by cumulative probability.")
+        else:
+            paths.sort(key=len)
+            logger.debug("[query_paths_bfs] Sorted paths by shortest length.")
+
+        top_paths = paths[:top_k]
+        logger.info("[query_paths_bfs] Returning top-%d paths.", len(top_paths))
+
+        return top_paths
+
+    def embed_state(self, state: StateSchema) -> List[float]:
+        """Convert state object into a textual summary and embed it."""
+        text = self._summarize_state(state)
+        return self.embed_text(text)
+
+    @staticmethod
+    def _summarize_state(state: StateSchema) -> str:
+        """Generate a compact, meaningful text description for semantic embedding."""
+        ctx = state.task_context or TaskContext()
+        parts = []
+        if ctx.location:
+            parts.append(f"location: {ctx.location}")
+        if ctx.current_action:
+            parts.append(f"doing: {ctx.current_action}")
+        if ctx.task_status:
+            parts.append(f"task: {ctx.task_status}")
+        if ctx.entities:
+            parts.append("entities: " + ", ".join(
+                e.get("type", str(e)) for e in ctx.entities
+            ))
+        return " | ".join(parts)
+
+    def query_nodes_by_state_filter(
             self,
-            state_action_pairs: List[Tuple[StateSchema, str]],
-            mode: str = "greedy"
-    ) -> List[Optional[StateSchema]]:
-        logger.info(f"[TransitionModel.batch_predict] Starting batch prediction for {len(state_action_pairs)} pairs with mode '{mode}'")
+            filter: Optional[Union[str, dict, StateSchema, Callable[[StateSchema], bool]]] = None,
+            top_k: int = 5,
+            threshold: float = 0.5
+    ) -> list[str]:
+        """
+        Flexible node filter for querying states in the graph.
 
-        results = []
-        for idx, (current_state, action) in enumerate(state_action_pairs):
-            logger.debug(f"[TransitionModel.batch_predict] Predicting for pair {idx + 1}: location={current_state.task_context.location}, action='{action}'")
-            predicted_state = self.predict(current_state, action, mode=mode)
-            if predicted_state:
-                logger.debug(f"[TransitionModel.batch_predict] Prediction succeeded for pair {idx + 1}")
+        Supported filter types:
+        - str            → semantic query (natural language)
+        - dict/StateSchema → structured semantic state
+        - callable       → custom function on parsed StateSchema
+
+        Returns
+        -------
+        list[str]
+            List of node_id matching the filter.
+        """
+        try:
+            # No filter = return all node IDs
+            if filter is None:
+                logger.info("[query_nodes_by_state_filter] No filter provided → return all nodes.")
+                return list(self.graph.nodes)
+
+            # Callable filter: structure-based matching
+            if callable(filter):
+                matches = []
+                for nid in self.graph.nodes:
+                    raw = self.graph.nodes[nid].get("state_json")
+                    if not raw:
+                        continue
+                    try:
+                        state = StateSchema.model_validate_json(raw)
+                        if filter(state):
+                            matches.append(nid)
+                    except Exception as e:
+                        logger.debug("[query_nodes_by_state_filter] Skipped node %s: %s", nid[:6], e)
+                logger.info("[query_nodes_by_state_filter] ✅ %d nodes matched callable filter.", len(matches))
+                return matches
+
+            # dict or StateSchema → embed structured state
+            if isinstance(filter, (dict, StateSchema)):
+                state = filter if isinstance(filter, StateSchema) else StateSchema.model_validate(filter)
+                vec = self.embed_state(state)
+                logger.debug("[query_nodes_by_state_filter] Embedded structured state.")
+
+            # str → semantic text embedding
+            elif isinstance(filter, str):
+                vec = self.embed_text(filter)
+                logger.debug("[query_nodes_by_state_filter] Embedded semantic query: '%s'", filter)
+
             else:
-                logger.warning(f"[TransitionModel.batch_predict] Prediction failed for pair {idx + 1}")
-            results.append(predicted_state)
+                logger.warning("[query_nodes_by_state_filter] ❌ Unsupported filter type: %s", type(filter))
+                return []
 
-        logger.info("[TransitionModel.batch_predict] Batch prediction complete.")
-        return results
+            # Semantic search via Qdrant
+            hits = self.qdrant_client.search(
+                self.qdrant_collection,
+                query_vector=vec,
+                limit=top_k,
+                score_threshold=threshold,
+            )
+            node_ids = [hit.payload["node_id"] for hit in hits if "node_id" in hit.payload]
+            logger.info("[query_nodes_by_state_filter] ✅ Found %d semantic matches (threshold=%.2f)", len(node_ids),
+                        threshold)
+            return node_ids
 
-    def validate_transition(
+        except Exception as e:
+            logger.error("[query_nodes_by_state_filter] ❌ Filtering failed: %s", e)
+            return []
+
+    def query_paths_bfs_fuzzy(
             self,
-            source_state: StateSchema,
-            target_state: StateSchema
-    ) -> bool:
-        logger.info(f"[TransitionModel.validate_transition] Validating transition from {source_state.task_context.location} to {target_state.task_context.location}")
+            source_state_filter: Optional[Union[str, dict, StateSchema, Callable[[StateSchema], bool]]] = None,
+            action_filter: Optional[Union[str, Callable[[str], bool]]] = None,
+            target_state_filter: Optional[Union[str, dict, StateSchema, Callable[[StateSchema], bool]]] = None,
+            max_depth: Optional[int] = None,
+            mode: str = "default",
+            top_k: int = 5,
+            full_mode: bool = False,
+    ) -> list[list[TransitionRecord]]:
+        """
+        Breadth-First fuzzy path search based on source state, action, and target constraints.
 
-        if not self.env_layout:
-            logger.error("[TransitionModel.validate_transition] Environment layout not initialized.")
-            raise ValueError("Environment layout not initialized in TransitionModel.")
+        Supports:
+        - Semantic similarity for source/target state and action.
+        - Max depth control and top-K result filtering (by length or probability).
+        """
 
-        source_loc = source_state.task_context.location
-        target_loc = target_state.task_context.location
+        logger.info("[query_paths_bfs_fuzzy] 🚀 Starting fuzzy BFS | mode=%s | top_k=%d | max_depth=%s",
+                    mode, top_k, max_depth)
 
-        zones = self.env_layout.get("zones", [])
-        source_zone = next((z for z in zones if z["zone_id"] == source_loc), None)
+        # ---------------------- 🔍 Action Filter ----------------------
+        def _is_action_similar(a: str, b: str, threshold: float = 0.85) -> bool:
+            try:
+                va, vb = self.embed_text(a), self.embed_text(b)
+                sim = cosine_similarity(va, vb)
+                logger.debug("[query_paths_bfs_fuzzy] Action similarity %.3f: '%s' <-> '%s'", sim, a, b)
+                return sim >= threshold
+            except Exception as e:
+                logger.warning("[query_paths_bfs_fuzzy] ⚠️ Action similarity check failed: %s", e)
+                return False
 
-        if not source_zone:
-            logger.warning(f"[TransitionModel.validate_transition] Source zone '{source_loc}' not found.")
+        def _action_ok(act: str) -> bool:
+            if action_filter is None:
+                return True
+            if callable(action_filter):
+                return action_filter(act)
+            if isinstance(action_filter, str):
+                return act == action_filter or _is_action_similar(act, action_filter)
             return False
 
-        can_transition = target_loc in source_zone.get("exit_points", [])
-        logger.info(f"[TransitionModel.validate_transition] Transition allowed: {can_transition}")
+        # ---------------------- 🎯 Source Nodes ----------------------
+        source_node_ids = self.query_nodes_by_state_filter(source_state_filter, top_k=5)
+        if not source_node_ids:
+            logger.warning("[query_paths_bfs_fuzzy] ❌ No valid source nodes found.")
+            return []
+        logger.info("[query_paths_bfs_fuzzy] ✅ %d source node(s) ready", len(source_node_ids))
 
-        return can_transition
+        # ---------------------- 🎯 Target Filter ----------------------
+        candidate_target_ids = set(self.query_nodes_by_state_filter(target_state_filter, top_k=5)) \
+            if target_state_filter else None
 
-    def save(
-            self,
-            path: Optional[str] = None
-    ):
-        logger.info("[TransitionModel.save] Saving transition graph to file.")
+        def _target_ok(nid: str) -> bool:
+            return True if candidate_target_ids is None else nid in candidate_target_ids
 
-        if path is None:
-            path = WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"].get("TRANSITION_GRAPH")
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        # ---------------------- 🔄 BFS Traversal ----------------------
+        paths: list[list[TransitionRecord]] = []
 
-        data = {
-            "graph": nx.node_link_data(self.graph),
-            "state_id_map": self.state_id_map
-        }
+        for src in source_node_ids:
+            queue = [(src, [])]
+            while queue:
+                node, path = queue.pop(0)
 
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            logger.info(f"[TransitionModel.save] Transition graph saved successfully at {path}")
-        except Exception as e:
-            logger.error(f"[TransitionModel.save] Failed to save transition graph: {e}")
+                if max_depth is not None and len(path) >= max_depth:
+                    continue
+
+                for _, dst, data in self.graph.out_edges(node, data=True):
+                    action = data.get("action")
+                    if not _action_ok(action):
+                        continue
+
+                    new_step = (node, dst, action, data if full_mode else {})
+                    new_path = path + [new_step]
+
+                    if _target_ok(dst):
+                        paths.append(new_path)
+
+                    queue.append((dst, new_path))
+
+        logger.info("[query_paths_bfs_fuzzy] ✅ Collected %d matching paths", len(paths))
+
+        # ---------------------- 🧠 Ranking ----------------------
+        if mode == "probability":
+            from math import prod
+            paths.sort(key=lambda p: -prod(step[3].get("probability", 1.0) for step in p))
+            logger.debug("[query_paths_bfs_fuzzy] 📊 Sorted by cumulative probability.")
+        else:
+            paths.sort(key=len)
+            logger.debug("[query_paths_bfs_fuzzy] 📊 Sorted by path length.")
+
+        top_results = paths[:top_k]
+        logger.info("[query_paths_bfs_fuzzy] 🎯 Returning top-%d paths", len(top_results))
+        return top_results
+
+    def batch_predict(self, pairs: List[Tuple[StateSchema, str]], *, mode: str = "greedy") -> List[Optional[StateSchema]]:
+        """Predict multiple transitions in a batch."""
+        return [self.predict(s, a, mode=mode) for s, a in pairs]
 
     # ------------------------------------------------------------------ #
-    #                       Persistence & Visualization
+    #                       Probability / Reward Manipulation
     # ------------------------------------------------------------------ #
-    def load(
-            self,
-            path: Optional[str] = None
-    ):
-        logger.info("[TransitionModel.load] Loading transition graph from file.")
+    def update_edge_probability(self, src: StateSchema, dst: StateSchema, value: float, *, full_mode=False):
+        """Manually update the probability of a transition."""
+        u, v = self._get_or_create_node(src, full_mode=full_mode), self._get_or_create_node(dst, full_mode=full_mode)
+        if self.graph.has_edge(u, v):
+            self.graph[u][v]["metadata"]["probability"] = value
+            logger.info("[TransitionModel] Updated probability: %s → %s = %.3f", u[:6], v[:6], value)
 
-        if path is None:
-            path = WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"].get("TRANSITION_GRAPH")
-        path = Path(path)
+    def update_edge_reward(self, src: StateSchema, dst: StateSchema, value: float, *, full_mode=False):
+        """Manually update the reward of a transition."""
+        u, v = self._get_or_create_node(src, full_mode=full_mode), self._get_or_create_node(dst, full_mode=full_mode)
+        if self.graph.has_edge(u, v):
+            self.graph[u][v]["metadata"]["reward"] = value
+            logger.info("[TransitionModel] Updated reward: %s → %s = %.3f", u[:6], v[:6], value)
 
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            self.graph = nx.node_link_graph(data['graph'])
-            self.state_id_map = data['state_id_map']
-            logger.info(f"[TransitionModel.load] Transition graph loaded successfully from {path}")
-        except Exception as e:
-            logger.error(f"[TransitionModel.load] Failed to load transition graph: {e}")
+    # ------------------------------------------------------------------ #
+    #                       Decay & Fault Detection
+    # ------------------------------------------------------------------ #
+    def decay_probabilities(self, *, half_life_h: float = 24.0, min_prob: float = 1e-6):
+        """
+        Exponentially decay edge probabilities.
 
-    def visualize_graph(
-            self,
-            path: Optional[str] = None
-    ):
-        logger.info("[TransitionModel.visualize_graph] Generating visualization of transition graph.")
+        Args:
+            half_life_h: Half-life in hours, after which the probability halves.
+            min_prob: Clamp lower bound to avoid numerical underflow.
+        """
+        now_ts = time.time()
+        half_life_sec = half_life_h * 3600
+        ln2_over_half = math.log(2.0) / half_life_sec  # pre-compute λ
 
-        pos = nx.spring_layout(self.graph)
-        node_labels = {}
-        for node_id in self.graph.nodes:
-            state_json = self.state_id_map.get(node_id)
-            state = StateSchema.model_validate_json(state_json)
+        for _, _, data in self.graph.edges(data=True):
+            meta = data.setdefault("metadata", {})
+            last_ts = meta.get("timestamp", now_ts)
+            prob = meta.get("probability", 1.0)
 
-            label = f"{state.task_context.location}\n{state.task_context.task_status}\n{state.task_context.current_action}"
-            node_labels[node_id] = label
+            delta_sec = now_ts - last_ts
+            if delta_sec <= 0:
+                continue  # nothing to decay
 
-        nx.draw(
-            self.graph,
-            pos,
-            labels=node_labels,
-            with_labels=True,
-            node_size=1200,
-            node_color='lightblue',
-            font_size=8
+            decay_factor = math.exp(-ln2_over_half * delta_sec)
+            new_prob = max(prob * decay_factor, min_prob)
+
+            meta["probability"] = new_prob
+            meta["timestamp"] = now_ts
+
+        logger.info(
+            "[TransitionModel] Decay applied to %d edges (half_life=%.1fh)",
+            self.graph.number_of_edges(), half_life_h,
         )
 
+    def disable_edge(self, src: StateSchema, dst: StateSchema, *, full_mode=False):
+        """Remove an edge between two states."""
+        u, v = self._get_or_create_node(src, full_mode=full_mode), self._get_or_create_node(dst, full_mode=full_mode)
+        if self.graph.has_edge(u, v):
+            self.graph.remove_edge(u, v)
+            logger.info("[TransitionModel] Edge disabled: %s → %s", u[:6], v[:6])
+
+    def detect_degraded_edges(self, *, prob_thr: float = 0.2, min_uses: int = 3) -> List[Tuple[str, str]]:
+        """Find transitions with low confidence and frequent use."""
+        bad = []
+        for u, v, d in self.graph.edges(data=True):
+            if d.get("count", 1) >= min_uses and d["metadata"]["probability"] < prob_thr:
+                bad.append((u, v))
+                logger.warning("[TransitionModel] Degraded transition detected: %s → %s (p=%.2f)", u[:6], v[:6], d["metadata"]["probability"])
+        return bad
+
+    def disable_edge_ids(self, edges: Iterable[Tuple[str, str]]):
+        """Disable multiple edges by node ID pairs."""
+        for u, v in edges:
+            if self.graph.has_edge(u, v):
+                self.graph.remove_edge(u, v)
+                logger.info("[TransitionModel] Edge removed: %s → %s", u[:6], v[:6])
+
+    # ------------------------------------------------------------------ #
+    #                       Transition Validation
+    # ------------------------------------------------------------------ #
+    def validate_transition_by_location(self, source_loc: str, target_loc: str) -> bool:
+        """Check if movement from source to target location is allowed."""
+        if not self.env_layout:
+            return True
+        zone = next((z for z in self.env_layout.get("zones", []) if z["zone_id"] == source_loc), None)
+        return bool(zone and target_loc in zone.get("exit_points", []))
+
+    def validate_transition(self, src: StateSchema, dst: StateSchema) -> bool:
+        """Validate transition between two states."""
+        return self.validate_transition_by_location(src.task_context.location, dst.task_context.location)
+
+    # ------------------------------------------------------------------ #
+    #                       Graph Persistence & Visualization
+    # ------------------------------------------------------------------ #
+    def save(self, path: Optional[str] = None):
+        """Save the graph to disk."""
+        path = pathlib.Path(path
+                            or str(WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"]["TRANSITION_GRAPH"] / f"{self.ns}_transition_graph.json"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        json.dump(
+            dict(graph=nx.node_link_data(self.graph), state_id_map=self.state_id_map),
+            path.open("w", encoding="utf-8"),
+            indent=2,
+        )
+        logger.info("[TransitionModel] Graph saved to %s", path)
+
+    def load(self, path: Optional[str] = None):
+        """Load a transition graph from file."""
+        path = pathlib.Path(path or str(WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"]["TRANSITION_GRAPH"] / f"{self.ns}_transition_graph.json"))
+        data = json.load(path.open(encoding="utf-8"))
+        self.graph = nx.node_link_graph(data["graph"])
+        self.state_id_map = data["state_id_map"]
+        self.hash_index = {
+            (u, d["action"]): v for u, v, d in self.graph.edges(data=True)
+        }
+        logger.info("[TransitionModel] Graph loaded from %s", path)
+
+    def visualize_graph(self, path_png: Optional[str] = None):
+        """Visualize the transition graph and save it to PNG."""
+        pos = nx.spring_layout(self.graph, seed=42)
+        labels = {
+            n: json.loads(data["state_json"])["task_context"]["location"]
+            for n, data in self.graph.nodes(data=True)
+        }
         edge_labels = {
-            (u, v): f"{d['action']} ({d['metadata'].get('probability', 1.0):.2f}, R={d['metadata'].get('reward', 0.0):.1f})"
+            (u, v): f"{d['action']}:{d['metadata']['probability']:.2f}"
             for u, v, d in self.graph.edges(data=True)
         }
-        nx.draw_networkx_edge_labels(self.graph, pos, edge_labels=edge_labels, font_size=6)
 
-        if path:
-            plt.savefig(path)
-            logger.info(f"[TransitionModel.visualize_graph] Graph visualization saved to {path}")
-        else:
-            path = WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"].get("GRAPH_VISUALIZATION")
-            plt.savefig(path)
-            logger.info(f"[TransitionModel.visualize_graph] Graph visualization saved to default path {path}")
-
+        plt.figure(figsize=(8, 6))
+        nx.draw(self.graph, pos, labels=labels, node_size=800, node_color="#8dd3c7")
+        nx.draw_networkx_edge_labels(self.graph, pos, edge_labels=edge_labels, font_size=7)
+        path_png = path_png or WORLD_MODEL_DEFAULT_CFG["TRANSITION_MODEL_DEFAULT_CFG"]["GRAPH_VISUALIZATION"]
+        plt.savefig(path_png, bbox_inches="tight")
         plt.close()
+        logger.info("[TransitionModel] Graph visualization saved to %s", path_png)
 
     # ------------------------------------------------------------------ #
-    #                       Utility Methods / Static Helpers
+    #                      Dataset Export
     # ------------------------------------------------------------------ #
+    def export_dataset(self, path: str | pathlib.Path, *, fmt: str = "parquet"):
+        """Export the edge transition data into a dataset file."""
+        rows = [
+            dict(src=u, dst=v, action=d["action"], **d["metadata"])
+            for u, v, d in self.graph.edges(data=True)
+        ]
+        df = pd.DataFrame(rows)
+        path = pathlib.Path(path)
+
+        if fmt == "parquet":
+            df.to_parquet(path)
+        elif fmt == "csv":
+            df.to_csv(path, index=False)
+        else:
+            df.to_json(path, orient="records", lines=True)
+
+        logger.info("[TransitionModel] Dataset exported to %s", path)
+
+    # ------------------------------------------------------------------ #
+    #                       Candidate Filter
+    # ------------------------------------------------------------------ #
+    def _filter_candidate_nodes(
+        self,
+        source_state: StateSchema,
+        *,
+        max_depth: int = 2,
+        min_reward: Optional[float] = None,
+        min_probability: Optional[float] = None,
+        full_mode: bool = False,
+    ) -> List[str]:
+        src_id = self._generate_state_id(source_state, full_mode=full_mode)
+        if src_id not in self.graph:
+            return []
+        visited, queue, cand = {src_id}, [(src_id, 0)], []
+        while queue:
+            node, depth = queue.pop(0)
+            if depth >= max_depth:
+                continue
+            for neigh in self.graph.successors(node):
+                meta = self.graph[node][neigh]["metadata"]
+                if min_reward is not None and meta["reward"] < min_reward:
+                    continue
+                if min_probability is not None and meta["probability"] < min_probability:
+                    continue
+                if neigh not in visited:
+                    visited.add(neigh)
+                    queue.append((neigh, depth + 1))
+                    cand.append(neigh)
+        return cand
+
+    # ------------------------------------------------------------------ #
+    #                       State-ID Utilities
+    # ------------------------------------------------------------------ #
+
+    # ---------------- canonical extractor -----------------
+    @staticmethod
+    def _essential_state_dict(state: StateSchema, *, full_mode: bool) -> Dict[str, Any]:
+        """Extract minimal or full state dict for hashing/comparison."""
+
+        def extract_non_empty(obj):
+            if isinstance(obj, dict):
+                return {k: extract_non_empty(v) for k, v in obj.items() if v or v == 0}
+            if hasattr(obj, "model_dump"):
+                return extract_non_empty(obj.model_dump(exclude_none=True))
+            if hasattr(obj, "__dict__"):
+                return extract_non_empty(vars(obj))
+            if isinstance(obj, list):
+                return [extract_non_empty(i) for i in obj if i or i == 0]
+            return obj
+
+        if full_mode:
+            return extract_non_empty(state)
+
+        # ✅ Whitelisted minimal fields
+        return {
+            "meta": {
+                "agent_name": state.meta.get("agent_name", "unknown")
+            },
+            "task_context": {
+                "location": state.task_context.location,
+                "task_status": state.task_context.task_status,
+                "current_action": state.task_context.current_action,
+            },
+        }
+
+    # ---------------- canonical JSON ----------------------
+    @staticmethod
+    def _canonical_json(obj: Dict[str, Any]) -> str:
+        """Generate a stable, whitespace-free JSON string (used for hashing)."""
+
+        def _default(o):
+            if isinstance(o, MappingProxyType):
+                return dict(o)
+            if isinstance(o, Enum):
+                return o.value
+            if hasattr(o, "model_dump"):
+                return o.model_dump(mode="python")
+            return str(o)
+
+        return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=_default)
+
+    # ---------------- public helper -----------------------
     def _generate_state_id(
             self,
             state: StateSchema,
-            full_mode: bool = False
+            full_mode: bool = False,
     ) -> str:
-        logger.debug("[TransitionModel._generate_state_id] Generating state ID.")
+        """
+        Generate a stable, hashed state ID based on the canonical state content.
 
-        def extract_non_empty_fields(obj):
-            if isinstance(obj, dict):
-                return {k: extract_non_empty_fields(v) for k, v in obj.items() if v or v == 0}
-            elif hasattr(obj, "__dict__"):
-                return extract_non_empty_fields(vars(obj))
-            elif hasattr(obj, "model_dump"):
-                return extract_non_empty_fields(obj.model_dump())
-            elif isinstance(obj, list):
-                return [extract_non_empty_fields(i) for i in obj if i or i == 0]
-            else:
-                return obj
+        Also registers node in the internal graph if not already present.
 
-        def extract_whitelist_fields(state_obj: StateSchema) -> dict:
-            return {
-                "meta": {
-                    "agent_name": state_obj.meta.get("agent_name", "unknown")
-                },
-                "task_context": {
-                    "location": state_obj.task_context.location,
-                    "task_status": state_obj.task_context.task_status,
-                    "current_action": state_obj.task_context.current_action
-                }
-            }
+        Parameters
+        ----------
+        state : StateSchema
+            The state object to serialize & hash.
+        full_mode : bool, default False
+            Whether to hash based on full model fields or minimal subset.
 
-        if full_mode:
-            essential_state = extract_non_empty_fields(state)
+        Returns
+        -------
+        str
+            SHA-256 hash string representing the state.
+        """
+        # 1️⃣ Extract canonical content
+        canonical_dict = self._essential_state_dict(state, full_mode=full_mode)
+        state_json = self._canonical_json(canonical_dict)
 
-        else:
-            essential_state = extract_whitelist_fields(state)
+        # 2️⃣ Compute (or retrieve) hash
+        state_hash = _hash_state_json(state_json)
+        logger.debug("[_generate_state_id] Computed state_hash: %s", state_hash)
 
-        logger.debug("[TransitionModel._generate_state_id] Generating state ID for State:",
-                     essential_state)
-        state_json = json.dumps(essential_state, sort_keys=True)
-        state_hash = hashlib.sha256(state_json.encode('utf-8')).hexdigest()
-
+        # 3️⃣ Store JSON for reverse-lookup / deduplication
         self.state_id_map[state_hash] = state_json
 
+        # 4️⃣ Register in graph if not already present
         if not self.graph.has_node(state_hash):
-            self.graph.add_node(state_hash, embedding=None, state_json=state_json)
-            logger.debug(f"[TransitionModel._generate_state_id] New node added: {state_hash[:6]}")
+            logger.info("[_generate_state_id] ➕ New node added to graph: %s", state_hash)
+            self.graph.add_node(
+                state_hash,
+                embedding=None,
+                state_json=state_json
+            )
+
         else:
+            logger.debug("[_generate_state_id] Node already exists. Updating JSON cache.")
             self.graph.nodes[state_hash]["state_json"] = state_json
-            logger.debug(f"[TransitionModel._generate_state_id] Existing node updated: {state_hash[:6]}")
 
         return state_hash
+
+    def _get_or_create_node(self, state: StateSchema, *, full_mode: bool = False) -> str:
+        """Wrapper to get or create a node for a given state."""
+        return self._generate_state_id(state, full_mode=full_mode)
+
